@@ -218,6 +218,89 @@ test('turn/end on actively viewed session immediately promotes to manualUnread s
   assert.deepEqual(h.marks, [])
 })
 
+test('manual unread while viewing is held until leaving, replying, or a new turn ends', async () => {
+  const h = createHarness()
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 2,
+    failed: false,
+    readTurn: 2,
+    manualUnread: false,
+  })
+  await h.ledger.onGuardRequest({
+    action: 'enter',
+    sessionId: 's1',
+    clientId: 'tab-1',
+    wasUnread: false,
+    wasManualUnread: false,
+  })
+
+  // User marks the currently viewed Session unread while read conditions are already met.
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 2,
+    failed: false,
+    readTurn: 2,
+    manualUnread: true,
+  })
+  h.marks.length = 0
+  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1' })
+  assert.deepEqual(h.marks, [], 'automatic clear must not consume a manual unread mark')
+  assert.equal(h.data.has('s1'), true)
+
+  // Leaving and re-entering makes the reminder eligible for automatic clearing again.
+  await h.ledger.onGuardRequest({ action: 'leave', sessionId: 's1', clientId: 'tab-1' })
+  await h.ledger.onGuardRequest({
+    action: 'enter',
+    sessionId: 's1',
+    clientId: 'tab-1',
+    wasUnread: true,
+    wasManualUnread: true,
+  })
+  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1' })
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 2 } }])
+  assert.equal(h.data.has('s1'), false)
+})
+
+test('host-produced guard re-mark after read is not treated as a manual viewer mark', async () => {
+  const h = createHarness({
+    s1: { completedTurn: 3, failed: false, manual: false, updatedAt: 100 },
+  })
+  await h.ledger.onBaseline([
+    { sessionId: 's1', completedTurn: 3, failed: false, readTurn: 2, manualUnread: false },
+  ])
+  h.marks.length = 0
+
+  // Native acknowledge beats the HTTP enter, then the delayed enter recovers the reminder.
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 3,
+    failed: false,
+    readTurn: 3,
+    manualUnread: false,
+  })
+  h.advance(700)
+  await h.ledger.onGuardRequest({
+    action: 'enter',
+    sessionId: 's1',
+    clientId: 'tab-1',
+    wasUnread: true,
+    wasManualUnread: false,
+  })
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 3,
+    failed: false,
+    readTurn: 3,
+    manualUnread: true,
+  })
+
+  h.marks.length = 0
+  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1' })
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 3 } }])
+  assert.equal(h.data.has('s1'), false)
+})
+
 test('clear request and user reply honor clearOnReply and disarm pending guards', async () => {
   const h = createHarness({
     s1: { completedTurn: 5, failed: false, manual: false, updatedAt: 100 },

@@ -69,10 +69,9 @@ test('dwell-only, bottom-only, and no-viewing-condition modes evaluate accuratel
   assert.deepEqual(tracker.evaluate(neither, 99_000), { satisfied: false, remainingMs: null })
 })
 
-test('resetDwell and suppressUntilLeave behave as specified', () => {
+test('resetDwell restarts the continuous clock for the current visit', () => {
   const tracker = new ReadConditionTracker()
   const dwellOnly = { requireDwell: true, dwellSeconds: 3, requireBottom: false }
-  const bottomOnly = { requireDwell: false, dwellSeconds: 3, requireBottom: true }
 
   tracker.update({ viewing: true, atBottom: true, now: 0 })
 
@@ -80,14 +79,4 @@ test('resetDwell and suppressUntilLeave behave as specified', () => {
   tracker.resetDwell(5000)
   assert.deepEqual(tracker.evaluate(dwellOnly, 6500), { satisfied: false, remainingMs: 1500 })
   assert.deepEqual(tracker.evaluate(dwellOnly, 8000), { satisfied: true, remainingMs: null })
-
-  // Manual "Mark as unread" while already viewing suppresses auto-read until leaving the session.
-  tracker.suppressUntilLeave()
-  tracker.update({ viewing: true, atBottom: true, now: 12_000 })
-  assert.deepEqual(tracker.evaluate(bottomOnly, 12_000), { satisfied: false, remainingMs: null })
-  assert.deepEqual(tracker.evaluate(dwellOnly, 99_000), { satisfied: false, remainingMs: null })
-
-  tracker.resetSession()
-  tracker.update({ viewing: true, atBottom: true, now: 20_000 })
-  assert.deepEqual(tracker.evaluate(bottomOnly, 20_000), { satisfied: true, remainingMs: null })
 })

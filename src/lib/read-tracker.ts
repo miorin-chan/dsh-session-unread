@@ -53,12 +53,6 @@ export class ReadConditionTracker {
   private dwellStartedAt: number | null = null
   private viewing = false
   private atBottom = false
-  private suppressed = false
-
-  /** Whether auto-read is suppressed for this visit (e.g. user manually marked current session unread). */
-  get isSuppressed(): boolean {
-    return this.suppressed
-  }
 
   /** Current continuous dwell elapsed in milliseconds. */
   elapsedMs(now: number): number {
@@ -71,7 +65,6 @@ export class ReadConditionTracker {
     this.dwellStartedAt = null
     this.viewing = false
     this.atBottom = false
-    this.suppressed = false
   }
 
   /**
@@ -79,24 +72,12 @@ export class ReadConditionTracker {
    * while the user is already viewing the session).
    */
   resetDwell(now: number): void {
-    this.suppressed = false
     this.dwellStartedAt = this.viewing ? now : null
-  }
-
-  /** Preserve a manual unread mark made while already viewing this session until the user leaves. */
-  suppressUntilLeave(): void {
-    this.suppressed = true
-    this.dwellStartedAt = null
   }
 
   /** Update viewing and bottom state, resetting the continuous clock whenever viewing breaks. */
   update(input: TrackerInput): void {
     this.atBottom = input.atBottom
-    if (this.suppressed) {
-      this.viewing = false
-      this.dwellStartedAt = null
-      return
-    }
     if (!input.viewing) {
       this.viewing = false
       this.dwellStartedAt = null
@@ -114,7 +95,7 @@ export class ReadConditionTracker {
    * conditions are already met; early bottom contact is never latched.
    */
   evaluate(conditions: ViewingConditions, now: number): ReadEvaluation {
-    if (this.suppressed || !this.viewing || (!conditions.requireDwell && !conditions.requireBottom)) {
+    if (!this.viewing || (!conditions.requireDwell && !conditions.requireBottom)) {
       return { satisfied: false, remainingMs: null }
     }
     if (conditions.requireDwell) {

@@ -20,7 +20,6 @@ import {
 import { ReadConditionTracker, isBottomReached, type ScrollGeometry } from '../lib/read-tracker.js'
 
 const DISARM_SETTLE_MS = 600
-const TURN_END_GRACE_MS = 1200
 
 function createClientId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -99,8 +98,6 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
   let binding: SessionBinding | undefined
   let releaseBinding = (): void => {}
   let observedMaxTurn = 0
-  let lastTurnEndAt = 0
-  let currentWasUnread = false
   let clearingInFlight = false
   let layoutSettled = false
   let settleFrames: number[] = []
@@ -272,7 +269,6 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     const unread = isSessionUnread(selectedId)
     const needsTracking = unread
       && hasViewingReadCondition(config)
-      && !tracker.isSuppressed
 
     if (!needsTracking) {
       detachDomWatchers()
@@ -311,34 +307,21 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     }
   }
 
-  function syncKnownUnreadAndDetectManualMark(): void {
+  function syncKnownUnread(): void {
     const snapshot = ctx.uiSession.sessionStatus.getSnapshot()
-    const prevKnown = new Set(knownUnread)
     knownUnread.clear()
     for (const [id, status] of snapshot) {
       if (status.completionUnread) knownUnread.add(id)
     }
 
     if (selectedId === undefined) {
-      currentWasUnread = false
       clearingInFlight = false
       return
     }
 
-    const nowUnread = knownUnread.has(selectedId)
-    if (!nowUnread) {
+    if (!knownUnread.has(selectedId)) {
       clearingInFlight = false
-    } else if (!currentWasUnread && !prevKnown.has(selectedId)) {
-      // Transitioned read -> unread while this session was already open.
-      // If no turn just ended on this session, treat it as an explicit manual "Mark as unread"
-      // and keep it until the user leaves and revisits this session.
-      const now = Date.now()
-      const fromTurnEnd = now - lastTurnEndAt <= TURN_END_GRACE_MS
-      if (!fromTurnEnd && !disarmArmed) {
-        tracker.suppressUntilLeave()
-      }
     }
-    currentWasUnread = nowUnread
     maybeScheduleDisarm()
     evaluateNow()
   }
@@ -348,9 +331,8 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     const nextMaxTurn = latestEndedTurn(binding)
     if (nextMaxTurn > observedMaxTurn) {
       observedMaxTurn = nextMaxTurn
-      lastTurnEndAt = Date.now()
       clearingInFlight = false
-      tracker.resetDwell(lastTurnEndAt)
+      tracker.resetDwell(Date.now())
     }
     maybeScheduleDisarm()
     evaluateNow()
@@ -380,13 +362,11 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
       selectedId = nextId
       binding = nextBinding
       observedMaxTurn = latestEndedTurn(nextBinding)
-      lastTurnEndAt = 0
 
       if (nextId !== undefined) {
         const ready = ctx.uiSession.sessionStatus.readingReady.getSnapshot()
         const currentlyUnread = knownUnread.has(nextId) || isSessionUnread(nextId)
         const wasUnread = !ready || currentlyUnread
-        currentWasUnread = currentlyUnread
         if (wasUnread) {
           disarmArmed = true
         }
@@ -397,8 +377,6 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
           wasUnread,
           wasManualUnread: false,
         })
-      } else {
-        currentWasUnread = false
       }
 
       if (nextBinding !== undefined) {
@@ -456,7 +434,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
   }
 
   const unsubList = ctx.sessions.list.subscribe(onSessionsListChanged)
-  const unsubStatus = ctx.uiSession.sessionStatus.subscribe(syncKnownUnreadAndDetectManualMark)
+  const unsubStatus = ctx.uiSession.sessionStatus.subscribe(syncKnownUnread)
   const unsubReady = ctx.uiSession.sessionStatus.readingReady.subscribe(() => {
     maybeScheduleDisarm()
     evaluateNow()
