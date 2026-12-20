@@ -3,7 +3,13 @@
  * focused dwell tracking.
  */
 
-import { BOTTOM_THRESHOLD_PX, type ReadRule } from './protocol.js'
+import { BOTTOM_THRESHOLD_PX } from './protocol.js'
+
+export interface ViewingConditions {
+  readonly requireDwell: boolean
+  readonly dwellSeconds: number
+  readonly requireBottom: boolean
+}
 
 export interface ScrollGeometry {
   readonly scrollTop: number
@@ -102,39 +108,25 @@ export class ReadConditionTracker {
     this.viewing = true
   }
 
-  /** Evaluate whether the active rule is satisfied now and when to re-check next. */
-  evaluate(rule: ReadRule, dwellSeconds: number, now: number): ReadEvaluation {
-    if (this.suppressed || !this.viewing) {
+  /**
+   * Evaluate whether the enabled viewing conditions are satisfied now and when to re-check next.
+   * When `requireBottom` is enabled, floor contact is checked only after all other enabled viewing
+   * conditions are already met; early bottom contact is never latched.
+   */
+  evaluate(conditions: ViewingConditions, now: number): ReadEvaluation {
+    if (this.suppressed || !this.viewing || (!conditions.requireDwell && !conditions.requireBottom)) {
       return { satisfied: false, remainingMs: null }
     }
-    const dwellMs = Math.max(1, dwellSeconds) * 1000
-    switch (rule) {
-      case 'immediate':
-      case 'manual':
-        return { satisfied: false, remainingMs: null }
-
-      case 'bottom':
-        return { satisfied: this.atBottom, remainingMs: null }
-
-      case 'dwell': {
-        const elapsed = this.elapsedMs(now)
-        if (elapsed >= dwellMs) return { satisfied: true, remainingMs: null }
-        return { satisfied: false, remainingMs: dwellMs - elapsed }
-      }
-
-      case 'bottom-and-dwell': {
-        const elapsed = this.elapsedMs(now)
-        const dwellMet = elapsed >= dwellMs
-        if (this.atBottom && dwellMet) return { satisfied: true, remainingMs: null }
-        return { satisfied: false, remainingMs: dwellMet ? null : dwellMs - elapsed }
-      }
-
-      case 'bottom-or-dwell': {
-        const elapsed = this.elapsedMs(now)
-        const dwellMet = elapsed >= dwellMs
-        if (this.atBottom || dwellMet) return { satisfied: true, remainingMs: null }
+    if (conditions.requireDwell) {
+      const dwellMs = Math.max(1, conditions.dwellSeconds) * 1000
+      const elapsed = this.elapsedMs(now)
+      if (elapsed < dwellMs) {
         return { satisfied: false, remainingMs: dwellMs - elapsed }
       }
     }
+    if (conditions.requireBottom && !this.atBottom) {
+      return { satisfied: false, remainingMs: null }
+    }
+    return { satisfied: true, remainingMs: null }
   }
 }

@@ -2,21 +2,30 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   DEFAULT_CONFIG,
+  DEFAULT_DWELL_SECONDS,
   clampDwellSeconds,
+  hasViewingReadCondition,
   isPersistedUnreadRecord,
-  isReadRule,
   normalizeConfig,
   parseDwellSeconds,
   parseGuardRequest,
   parsePersistedUnreadRecord,
-  ruleDefersNativeAck,
-  ruleUsesBottom,
-  ruleUsesDwell,
 } from '../lib/protocol.js'
+
+test('default config uses 3s dwell with dwell, bottom, persistence, and reply clearing enabled', () => {
+  assert.equal(DEFAULT_DWELL_SECONDS, 3)
+  assert.deepEqual(DEFAULT_CONFIG, {
+    persistUnread: true,
+    requireDwell: true,
+    dwellSeconds: 3,
+    requireBottom: true,
+    clearOnReply: true,
+  })
+})
 
 test('parseDwellSeconds accepts integers in 1..300 and rejects invalid values', () => {
   assert.equal(parseDwellSeconds('1'), 1)
-  assert.equal(parseDwellSeconds('5'), 5)
+  assert.equal(parseDwellSeconds('3'), 3)
   assert.equal(parseDwellSeconds(' 300 '), 300)
 
   for (const invalid of ['', ' ', '0', '-1', '301', '5.5', '1e2', 'abc', '5s', 'Infinity']) {
@@ -31,49 +40,37 @@ test('clampDwellSeconds bounds finite values and falls back on non-finite input'
   assert.equal(clampDwellSeconds(Number.NaN), DEFAULT_CONFIG.dwellSeconds)
 })
 
-test('rule helpers classify every read rule accurately', () => {
-  assert.equal(isReadRule('bottom-and-dwell'), true)
-  assert.equal(isReadRule('unknown'), false)
-
-  assert.equal(ruleUsesBottom('bottom-and-dwell'), true)
-  assert.equal(ruleUsesBottom('bottom-or-dwell'), true)
-  assert.equal(ruleUsesBottom('bottom'), true)
-  assert.equal(ruleUsesBottom('dwell'), false)
-  assert.equal(ruleUsesBottom('manual'), false)
-  assert.equal(ruleUsesBottom('immediate'), false)
-
-  assert.equal(ruleUsesDwell('bottom-and-dwell'), true)
-  assert.equal(ruleUsesDwell('bottom-or-dwell'), true)
-  assert.equal(ruleUsesDwell('dwell'), true)
-  assert.equal(ruleUsesDwell('bottom'), false)
-  assert.equal(ruleUsesDwell('manual'), false)
-  assert.equal(ruleUsesDwell('immediate'), false)
-
-  assert.equal(ruleDefersNativeAck('immediate'), false)
-  assert.equal(ruleDefersNativeAck('manual'), true)
-  assert.equal(ruleDefersNativeAck('bottom'), true)
+test('hasViewingReadCondition checks all four combinations of requireDwell and requireBottom', () => {
+  assert.equal(hasViewingReadCondition({ requireDwell: true, requireBottom: true }), true)
+  assert.equal(hasViewingReadCondition({ requireDwell: true, requireBottom: false }), true)
+  assert.equal(hasViewingReadCondition({ requireDwell: false, requireBottom: true }), true)
+  assert.equal(hasViewingReadCondition({ requireDwell: false, requireBottom: false }), false)
 })
 
 test('normalizeConfig falls back per field when partial or invalid', () => {
   assert.deepEqual(normalizeConfig(undefined), DEFAULT_CONFIG)
   assert.deepEqual(normalizeConfig({
     persistUnread: false,
-    readRule: 'dwell',
+    requireDwell: true,
     dwellSeconds: 12,
+    requireBottom: false,
     clearOnReply: false,
   }), {
     persistUnread: false,
-    readRule: 'dwell',
+    requireDwell: true,
     dwellSeconds: 12,
+    requireBottom: false,
     clearOnReply: false,
   })
   assert.deepEqual(normalizeConfig({
-    readRule: 'invalid' as never,
+    requireDwell: 'yes' as never,
+    requireBottom: 0 as never,
     dwellSeconds: 999,
   }), {
     persistUnread: true,
-    readRule: DEFAULT_CONFIG.readRule,
+    requireDwell: DEFAULT_CONFIG.requireDwell,
     dwellSeconds: 300,
+    requireBottom: DEFAULT_CONFIG.requireBottom,
     clearOnReply: true,
   })
 })

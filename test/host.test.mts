@@ -7,8 +7,9 @@ test('host plugin declares storageDomain and sessions in inject and validates vo
   assert.deepEqual(inject, ['storageDomain', 'sessions'])
   const cfg = Config({})
   assert.equal(cfg.persistUnread.get(), true)
-  assert.equal(cfg.readRule.get(), 'bottom-and-dwell')
-  assert.equal(cfg.dwellSeconds.get(), 5)
+  assert.equal(cfg.requireDwell.get(), true)
+  assert.equal(cfg.dwellSeconds.get(), 3)
+  assert.equal(cfg.requireBottom.get(), true)
   assert.equal(cfg.clearOnReply.get(), true)
 })
 

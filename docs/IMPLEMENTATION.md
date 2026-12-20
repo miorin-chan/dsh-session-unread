@@ -16,7 +16,9 @@
   打开 `storageDomain` 域 `dsh_session_unread`，订阅 `ctx.sessionStatus.follow()` 与全局 `session/event`，
   并注册认证 Fetch 路由。
 - `src/client/observer.ts`：客户端观察器，监听 `mainView` 会话切换、面板覆盖、窗口焦点与主聊天滚动容器。
-- `src/client/settings.tsx`：挂载在 `plugins.bundle.config` 插槽的原生风格设置面板。
+- `src/client/settings.tsx`：挂载在 `plugins.bundle.config` 插槽的原生风格设置面板，
+  拆分为「未读会话设置」（持久化开关）与「已读条件」（聚合包内保留子节标题，提供连续停留、停留时长、
+  满足其他条件后滚到底部与回复已读独立开关）。
 
 ## 原生 `acknowledge.ts` 保护机制
 
@@ -51,5 +53,8 @@
 
 滚底判定沿用 DSH `use-chat-reading.ts` 的 `FOLLOW_THRESHOLD = 24` px，
 并在计算有效内容高度时减去折叠动画占用的 `spacerHeight`。
-仅当当前打开的会话为未读且启用了需要滚底或停留判定的规则时才挂载 `MutationObserver`、
+`ReadConditionTracker.evaluate` 仅在所有其他启用的浏览条件（如 `requireDwell`，
+默认 `3` 秒）均已满足后才检查当前是否处于底部，不锁存提前碰底状态；
+仅当当前打开的会话为未读且启用了至少一项浏览条件（`requireDwell || requireBottom`）时才挂载 `MutationObserver`、
 `ResizeObserver` 与滚动监听，空闲会话零额外开销。
+插件启用期间，宿主始终保护原生 `acknowledge.ts` 入场清除行为；停用插件即可恢复原生打开即已读。

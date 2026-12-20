@@ -12,10 +12,8 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   GUARD_ENDPOINT,
+  hasViewingReadCondition,
   normalizeConfig,
-  ruleDefersNativeAck,
-  ruleUsesBottom,
-  ruleUsesDwell,
   type GuardRequest,
   type UnreadConfig,
 } from '../lib/protocol.js'
@@ -269,11 +267,9 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     }
 
     const config = currentConfig()
-    const rule = config.readRule
     const unread = isSessionUnread(selectedId)
     const needsTracking = unread
-      && ruleDefersNativeAck(rule)
-      && (ruleUsesBottom(rule) || ruleUsesDwell(rule))
+      && hasViewingReadCondition(config)
       && !tracker.isSuppressed
 
     if (!needsTracking) {
@@ -287,11 +283,12 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     const inConversation = ctx.layout.panelInfo.getSnapshot().activePanelId === null
     const open = binding?.session.getSnapshot().openState === 'open'
     const viewing = isWindowFocusedAndVisible() && inConversation && open && attached && layoutSettled
-    const atBottom = viewing && attachedScroller !== null && isBottomReached(readScrollGeometry(attachedScroller))
+    const atBottom = viewing && config.requireBottom && attachedScroller !== null
+      && isBottomReached(readScrollGeometry(attachedScroller))
     const now = Date.now()
 
     tracker.update({ viewing, atBottom, now })
-    const result = tracker.evaluate(rule, config.dwellSeconds, now)
+    const result = tracker.evaluate(config, now)
 
     if (result.satisfied) {
       if (clearingInFlight) return
@@ -388,7 +385,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
         const currentlyUnread = knownUnread.has(nextId) || isSessionUnread(nextId)
         const wasUnread = !ready || currentlyUnread
         currentWasUnread = currentlyUnread
-        if (wasUnread && ruleDefersNativeAck(currentConfig().readRule)) {
+        if (wasUnread) {
           disarmArmed = true
         }
         postGuard({

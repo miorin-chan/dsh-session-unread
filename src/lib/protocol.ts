@@ -8,51 +8,31 @@ export const ENTRY_ID = 'dsh-session-unread'
 export const DOMAIN_NAME = 'dsh_session_unread'
 export const GUARD_ENDPOINT = '/api/dsh-session-unread/guard'
 
-export const READ_RULES = [
-  'bottom-and-dwell',
-  'bottom-or-dwell',
-  'bottom',
-  'dwell',
-  'manual',
-  'immediate',
-] as const
-
-export type ReadRule = (typeof READ_RULES)[number]
-
 export const MIN_DWELL_SECONDS = 1
 export const MAX_DWELL_SECONDS = 300
-export const DEFAULT_DWELL_SECONDS = 5
-export const DEFAULT_READ_RULE: ReadRule = 'bottom-and-dwell'
+export const DEFAULT_DWELL_SECONDS = 3
 export const BOTTOM_THRESHOLD_PX = 24
 
 export interface UnreadConfig {
   readonly persistUnread: boolean
-  readonly readRule: ReadRule
+  readonly requireDwell: boolean
   readonly dwellSeconds: number
+  readonly requireBottom: boolean
   readonly clearOnReply: boolean
 }
 
 export const DEFAULT_CONFIG: UnreadConfig = {
   persistUnread: true,
-  readRule: DEFAULT_READ_RULE,
+  requireDwell: true,
   dwellSeconds: DEFAULT_DWELL_SECONDS,
+  requireBottom: true,
   clearOnReply: true,
 }
 
-export function isReadRule(value: unknown): value is ReadRule {
-  return typeof value === 'string' && (READ_RULES as readonly string[]).includes(value)
-}
-
-export function ruleUsesDwell(rule: ReadRule): boolean {
-  return rule === 'bottom-and-dwell' || rule === 'bottom-or-dwell' || rule === 'dwell'
-}
-
-export function ruleUsesBottom(rule: ReadRule): boolean {
-  return rule === 'bottom-and-dwell' || rule === 'bottom-or-dwell' || rule === 'bottom'
-}
-
-export function ruleDefersNativeAck(rule: ReadRule): boolean {
-  return rule !== 'immediate'
+export function hasViewingReadCondition(
+  config: Pick<UnreadConfig, 'requireDwell' | 'requireBottom'>,
+): boolean {
+  return config.requireDwell || config.requireBottom
 }
 
 export function clampDwellSeconds(value: number): number {
@@ -74,10 +54,11 @@ export function parseDwellSeconds(raw: string): number | undefined {
 export function normalizeConfig(raw: Partial<UnreadConfig> | undefined): UnreadConfig {
   return {
     persistUnread: typeof raw?.persistUnread === 'boolean' ? raw.persistUnread : DEFAULT_CONFIG.persistUnread,
-    readRule: isReadRule(raw?.readRule) ? raw.readRule : DEFAULT_CONFIG.readRule,
+    requireDwell: typeof raw?.requireDwell === 'boolean' ? raw.requireDwell : DEFAULT_CONFIG.requireDwell,
     dwellSeconds: typeof raw?.dwellSeconds === 'number' && Number.isFinite(raw.dwellSeconds)
       ? clampDwellSeconds(raw.dwellSeconds)
       : DEFAULT_CONFIG.dwellSeconds,
+    requireBottom: typeof raw?.requireBottom === 'boolean' ? raw.requireBottom : DEFAULT_CONFIG.requireBottom,
     clearOnReply: typeof raw?.clearOnReply === 'boolean' ? raw.clearOnReply : DEFAULT_CONFIG.clearOnReply,
   }
 }

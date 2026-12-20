@@ -10,15 +10,12 @@ import type { ZodType } from 'zod'
 import { createUnreadLedger, type SessionStatusSink, type UnreadStore } from '../lib/ledger.js'
 import {
   DEFAULT_DWELL_SECONDS,
-  DEFAULT_READ_RULE,
   DOMAIN_NAME,
   GUARD_ENDPOINT,
   MAX_DWELL_SECONDS,
   MIN_DWELL_SECONDS,
-  READ_RULES,
   clampDwellSeconds,
   isPersistedUnreadRecord,
-  isReadRule,
   parseGuardRequest,
   parsePersistedUnreadRecord,
   type PersistedUnreadRecord,
@@ -31,13 +28,14 @@ const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }
 
 export const Config = Schema.object({
   persistUnread: Schema.boolean().default(true).volatile(),
-  readRule: Schema.union(READ_RULES.map(rule => Schema.const(rule))).default(DEFAULT_READ_RULE).volatile(),
+  requireDwell: Schema.boolean().default(true).volatile(),
   dwellSeconds: Schema.number()
     .min(MIN_DWELL_SECONDS)
     .max(MAX_DWELL_SECONDS)
     .step(1)
     .default(DEFAULT_DWELL_SECONDS)
     .volatile(),
+  requireBottom: Schema.boolean().default(true).volatile(),
   clearOnReply: Schema.boolean().default(true).volatile(),
 })
 
@@ -88,11 +86,11 @@ export async function apply(ctx: Context, config: ReturnType<typeof Config> = Co
   }
 
   const readConfig = (): UnreadConfig => {
-    const rawRule = config.readRule.get()
     return {
       persistUnread: config.persistUnread.get(),
-      readRule: isReadRule(rawRule) ? rawRule : DEFAULT_READ_RULE,
+      requireDwell: config.requireDwell.get(),
       dwellSeconds: clampDwellSeconds(config.dwellSeconds.get()),
+      requireBottom: config.requireBottom.get(),
       clearOnReply: config.clearOnReply.get(),
     }
   }

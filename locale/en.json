@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Persistent unread",
-    "description": "Persist unread session reminders across restarts and choose when opening a session clears them: scrolling to the bottom, staying focused for a set time, replying, or manual marking.",
+    "description": "Persist unread session reminders across restarts and independently toggle read conditions: continuous stay, scrolling to the bottom after other conditions are met, and replying.",
     "detail": "docs/DETAIL.md"
   }
 }

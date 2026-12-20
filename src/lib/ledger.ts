@@ -5,12 +5,11 @@
  * so every transition can be unit-tested without mounting Cordis.
  */
 
-import {
-  ruleDefersNativeAck,
-  type GuardRequest,
-  type GuardStateResponse,
-  type PersistedUnreadRecord,
-  type UnreadConfig,
+import type {
+  GuardRequest,
+  GuardStateResponse,
+  PersistedUnreadRecord,
+  UnreadConfig,
 } from './protocol.js'
 
 /** Minimal Host reading state shape matching `@deepseek-ai/dsh-client-ui-session-status`. */
@@ -204,7 +203,6 @@ export function createUnreadLedger(options: LedgerOptions) {
       latest.set(state.sessionId, state)
       if (isSubagent(state.sessionId)) return
 
-      const config = options.getConfig()
       const unread = isStateUnread(state)
       const wasUnread = previous !== undefined && isStateUnread(previous)
       const ts = now()
@@ -227,7 +225,7 @@ export function createUnreadLedger(options: LedgerOptions) {
       }
 
       // Transitioned to read (or stayed read).
-      if (ruleDefersNativeAck(config.readRule) && consumeOnePendingClear(state.sessionId)) {
+      if (consumeOnePendingClear(state.sessionId)) {
         // Absorb the single native `acknowledge.ts` entry clear and keep the reminder alive.
         guardPromoted.add(state.sessionId)
         const outcome = await markStatus(state.sessionId, { type: 'unread' })
@@ -238,7 +236,7 @@ export function createUnreadLedger(options: LedgerOptions) {
         return
       }
 
-      // Genuine clear (manual "Mark as read", condition met, or immediate mode).
+      // Genuine clear (manual "Mark as read" or read conditions satisfied).
       const saved = options.store.get(state.sessionId)
       if (saved !== undefined) {
         recentClears.set(state.sessionId, { record: saved, at: ts })
@@ -264,7 +262,6 @@ export function createUnreadLedger(options: LedgerOptions) {
       return Promise.resolve()
     }
     return enqueue(async () => {
-      const config = options.getConfig()
       recentClears.delete(sessionId)
       const existing = options.store.get(sessionId)
       await saveRecord(sessionId, {
@@ -273,10 +270,10 @@ export function createUnreadLedger(options: LedgerOptions) {
         manual: existing?.manual ?? false,
         updatedAt: now(),
       })
-      // If a client is already viewing this session under a deferred read rule,
-      // promote to `manualUnread` immediately so native `UiSessionStatus` does not
-      // hide the dot via `id !== viewing` and native `acknowledge` preserves it.
-      if (ruleDefersNativeAck(config.readRule) && (activeClients.get(sessionId)?.size ?? 0) > 0) {
+      // If a client is already viewing this session, promote to `manualUnread` immediately
+      // so native `UiSessionStatus` does not hide the dot via `id !== viewing` and native
+      // `acknowledge` preserves it.
+      if ((activeClients.get(sessionId)?.size ?? 0) > 0) {
         guardPromoted.add(sessionId)
         await markStatus(sessionId, { type: 'unread' })
       }
@@ -312,7 +309,6 @@ export function createUnreadLedger(options: LedgerOptions) {
       switch (request.action) {
         case 'enter': {
           addClient(activeClients, sessionId, clientId)
-          if (!ruleDefersNativeAck(config.readRule)) return
 
           const ts = now()
           pruneRecentClears(ts)
@@ -387,9 +383,6 @@ export function createUnreadLedger(options: LedgerOptions) {
   function onConfigUpdated(): Promise<void> {
     return enqueue(async () => {
       const config = options.getConfig()
-      if (!ruleDefersNativeAck(config.readRule)) {
-        pendingNativeClears.clear()
-      }
       if (config.persistUnread) {
         const ts = now()
         for (const [sessionId, item] of latest) {

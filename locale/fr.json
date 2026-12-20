@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Non lus persistants",
-    "description": "Conserve les rappels de sessions non lues après le redémarrage de DSH et laisse choisir quand les effacer : fin de défilement, présence continue, réponse ou marquage manuel."
+    "description": "Conserve les rappels de sessions non lues après le redémarrage de DSH et permet d’activer séparément chaque condition de lecture : présence continue, défilement en bas après les autres conditions et réponse."
   }
 }

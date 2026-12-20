@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "No leídos persistentes",
-    "description": "Conserva las marcas de sesiones no leídas tras reiniciar DSH y permite elegir cuándo se marcan como leídas: al bajar hasta el final, permanecer un tiempo continuo, responder o solo manualmente."
+    "description": "Conserva las marcas de sesiones no leídas tras reiniciar DSH y permite activar por separado las condiciones de lectura: permanencia continua, bajar al final tras las demás condiciones y responder."
   }
 }

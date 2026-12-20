@@ -62,7 +62,7 @@ function fakeContext() {
   const formStore = observable({
     status: 'ready',
     writable: true,
-    value: { persistUnread: true, readRule: 'bottom-and-dwell', dwellSeconds: 5, clearOnReply: true },
+    value: { persistUnread: true, requireDwell: true, dwellSeconds: 3, requireBottom: true, clearOnReply: true },
   })
   const sessionsList = observable({ phase: 'ready', ids: [], byId: {} })
   const sessionStatus = Object.assign(observable(new Map()), {
@@ -137,6 +137,12 @@ test('registers 8-locale labels and settings slot and cleans up on dispose', () 
   assert.ok(slot, 'registers settings panel on plugins.bundle.config')
   assert.equal(slot.meta.key, '@miorin/dsh-session-unread')
   assert.equal(slot.Component({ view: 'summary', form: ctx.configForms.get(), t: (k: string) => k }), null)
+  const page = slot.Component({ view: 'page', form: ctx.configForms.get(), t: (k: string) => k })
+  assert.ok(page, 'renders settings panel in page view')
+  const rendered = page.type(page.props)
+  assert.equal(rendered.props['data-dsh-session-unread-settings'], '')
+  assert.equal(rendered.props.children.length, 2, 'groups persistence and read conditions into two sections')
+  assert.equal(rendered.props.children[1].props['data-dsh-session-unread-conditions'], '')
 
   for (const effect of effects) effect.dispose()
   assert.equal(locales.size, 0, 'disposing removes locale namespace')

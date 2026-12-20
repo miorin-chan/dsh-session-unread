@@ -254,17 +254,29 @@ test('subagent sessions are excluded from persistence and guard marks', async ()
   assert.deepEqual(h.marks, [])
 })
 
-test('immediate rule keeps persistence while allowing native clears without interference', async () => {
-  const h = createHarness({}, { readRule: 'immediate', persistUnread: true })
+test('manual-viewing mode still protects entry clear while allowing reply and manual read', async () => {
+  const h = createHarness({}, { requireDwell: false, requireBottom: false, clearOnReply: true, persistUnread: true })
   await h.ledger.onTurnEnd('s1', 3, false, false)
   assert.equal(h.data.has('s1'), true)
 
+  await h.ledger.onStatusChanged({ sessionId: 's1', completedTurn: 3, failed: false, readTurn: 2, manualUnread: false })
   await h.ledger.onGuardRequest({ action: 'enter', sessionId: 's1', clientId: 'tab-1', wasUnread: true, wasManualUnread: false })
-  assert.deepEqual(h.marks, [])
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'unread' } }])
+  assert.equal(h.data.has('s1'), true)
 
-  await h.ledger.onStatusChanged({ sessionId: 's1', completedTurn: 3, failed: false, readTurn: 3, manualUnread: false })
-  assert.deepEqual(h.marks, [])
+  // Sending a reply clears unread and removes the persisted record.
+  h.marks.length = 0
+  await h.ledger.onUserReply('s1', false)
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 3 } }])
   assert.equal(h.data.has('s1'), false)
+
+  // Explicit manual read on another unread session clears immediately.
+  await h.ledger.onStatusChanged({ sessionId: 's2', completedTurn: 1, failed: false, readTurn: 0, manualUnread: true })
+  assert.equal(h.data.has('s2'), true)
+  h.marks.length = 0
+  await h.ledger.onStatusChanged({ sessionId: 's2', completedTurn: 1, failed: false, readTurn: 1, manualUnread: false })
+  assert.deepEqual(h.marks, [])
+  assert.equal(h.data.has('s2'), false)
 })
 
 test('enabling persistUnread snapshots currently live unread sessions', async () => {
