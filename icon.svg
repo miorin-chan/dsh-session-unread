@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="dshsu-bubble" x1="6" y1="7" x2="27" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#84A3FA"/>
+      <stop offset="1" stop-color="#5164D2"/>
+    </linearGradient>
+    <mask id="dshsu-cutout">
+      <rect width="36" height="36" fill="#fff"/>
+      <circle cx="27" cy="10" r="6.8" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#dshsu-cutout)">
+    <path d="M9.5 8h15A4.5 4.5 0 0 1 29 12.5v10A4.5 4.5 0 0 1 24.5 27H14.2L9 30.8c-.7.5-1.7 0-1.7-.9V27A4.3 4.3 0 0 1 5 23.2V12.5A4.5 4.5 0 0 1 9.5 8Z" fill="url(#dshsu-bubble)"/>
+    <path d="M10.5 15.2h11.5M10.5 20.2h8" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <circle cx="27" cy="10" r="4.6" fill="#22B573"/>
+</svg>

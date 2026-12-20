@@ -1,0 +1,55 @@
+# 实现说明
+
+本文记录 `@miorin/dsh-session-unread` 的架构、宿主与客户端协作协议以及所依赖的 DSH 0.3.0-rc.4 宿主契约，
+以便后续升级 DSH 时核对不变量。
+
+## 架构总览
+
+插件保持完全增量式（additive）边界，不修改或替换内置的 `@deepseek-ai/dsh-client-ui-session-status`，
+使原生侧栏行、搜索结果、右键菜单、快捷键、`dsh-watched-sessions`、
+`dsh-collapsed-sidebar-status` 与 `dsh-workspace-switcher` 全部继续共享唯一的 `useSessionStatus` 状态源。
+
+- `src/lib/protocol.ts`：配置结构、校验函数、持久化记录结构与 `/api/dsh-session-unread/guard` 请求解析。
+- `src/lib/ledger.ts`：纯逻辑宿主状态机，协调持久化 KV 表、`SessionStatusService.mark` 与原生入场清除保护。
+- `src/lib/read-tracker.ts`：纯逻辑客户端阅读条件求值器，计算滚底几何和严格连续停留时间。
+- `src/host/index.ts`：Cordis 宿主插件，声明易变 `Config`（`.volatile()`），
+  打开 `storageDomain` 域 `dsh_session_unread`，订阅 `ctx.sessionStatus.follow()` 与全局 `session/event`，
+  并注册认证 Fetch 路由。
+- `src/client/observer.ts`：客户端观察器，监听 `mainView` 会话切换、面板覆盖、窗口焦点与主聊天滚动容器。
+- `src/client/settings.tsx`：挂载在 `plugins.bundle.config` 插槽的原生风格设置面板。
+
+## 原生 `acknowledge.ts` 保护机制
+
+在 DSH 0.3.0-rc.4 中，`@deepseek-ai/dsh-client-ui-session-status` 会在满足以下条件时自动清除未读：
+
+1. 自然完成未读（`manualUnread === false && completedTurn > readTurn`）：
+   - `UiSessionStatus` 在 `id === viewing` 时立即隐藏自然未读。
+   - `acknowledge.ts` 在切换到会话时调用 `settleEntry()`，因 `manualUnread` 为 `false` 会立即清空 `entered`，
+     下一帧发送 `{ type: 'acknowledge', throughTurn }`（宿主端会保留 `manualUnread`）。
+   - 因此客户端在 `sessions.list` 变更同步发送 `enter` 时，
+     宿主立即将目标提升为 `manualUnread: true`（同时保留原有 `completedTurn` 与 `failed`），
+     原生随后的 `acknowledge` 不会清除标记。
+2. 手动或重启恢复未读（`manualUnread === true`）：
+   - `acknowledge.ts` 保留 `entered = sessionId`，并在打开后的首个动画帧发送一次 `{ type: 'read', throughTurn }`。
+   - 宿主在收到 `enter` 后为该 `(sessionId, clientId)` 挂起一次性保护令牌，
+     捕获这唯一一次自动清除并立即在宿主进程内重标 `unread`（若原生 `read` 抢先到达，
+     则借助 `1500 ms` 内的 `recentClears` 竞态窗口且仅当 `wasUnread === true` 时恢复）。
+   - 保护令牌在消耗后或视图稳定 `600 ms` 后立即解除（`disarm`），
+     之后用户通过右键菜单或快捷键触发的「标为已读」直接生效并删库。
+3. 当前会话内手动「标为未读」：
+   - 若当前已打开的会话在无 `turn/end` 的情况下从未读 `false` 变为 `true`，
+     客户端在本次停留内暂停自动已读（`suppressUntilLeave`），避免刚标为未读就被旧的停留状态立刻抵消。
+
+## 依赖的宿主 DOM 标记
+
+`src/client/observer.ts` 通过以下 DSH 0.3.0-rc.4 内部 DOM 属性定位主聊天滚动区（升级 DSH 时需复核）：
+
+- `[data-conversation-content][data-conversation-variant="main"][data-content-phase="active"]`
+- `data-conversation-session`
+- `[data-conversation-scroll]`、`[data-conversation-composer-overlay]`
+- `[data-chat-flow]`、`[data-chat-turn-spacer]`
+
+滚底判定沿用 DSH `use-chat-reading.ts` 的 `FOLLOW_THRESHOLD = 24` px，
+并在计算有效内容高度时减去折叠动画占用的 `spacerHeight`。
+仅当当前打开的会话为未读且启用了需要滚底或停留判定的规则时才挂载 `MutationObserver`、
+`ResizeObserver` 与滚动监听，空闲会话零额外开销。

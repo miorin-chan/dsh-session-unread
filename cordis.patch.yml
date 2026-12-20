@@ -1,0 +1,6 @@
+# Activates Persistent unread. The Host half persists unread session reminders
+# and guards automatic entry clears; the Client half observes scroll/dwell read
+# rules and renders the plugin detail settings panel.
+- insert:
+    - id: dsh-session-unread
+      name: '@miorin/dsh-session-unread'

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Dauerhaft ungelesen",
+    "description": "Behält Ungelesen-Markierungen über DSH-Neustarts hinweg bei und legt fest, ob sie erst am unteren Ende, nach fortlaufender Verweildauer, beim Antworten oder nur manuell verschwinden."
+  }
+}

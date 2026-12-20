@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Não lidas persistentes",
+    "description": "Mantém os avisos de sessões não lidas após reiniciar o DSH e permite escolher quando marcá-las como lidas: rolar até o final, permanecer focado por alguns segundos, responder ou apenas manualmente."
+  }
+}

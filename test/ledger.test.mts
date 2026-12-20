@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createUnreadLedger, type ReadMarkAction, type ReadStateSnapshot, type UnreadStore } from '../lib/ledger.js'
+import { DEFAULT_CONFIG, type PersistedUnreadRecord, type UnreadConfig } from '../lib/protocol.js'
+
+function createHarness(initial: Record<string, PersistedUnreadRecord> = {}, configInit: Partial<UnreadConfig> = {}) {
+  const data = new Map<string, PersistedUnreadRecord>(Object.entries(initial))
+  const marks: Array<{ sessionId: string; action: ReadMarkAction }> = []
+  const missing = new Set<string>()
+  const subagents = new Set<string>()
+  let config: UnreadConfig = { ...DEFAULT_CONFIG, ...configInit }
+  let clock = 10_000
+  let puts = 0
+  let deletes = 0
+
+  const store: UnreadStore = {
+    entries: () => [...data.entries()],
+    get: id => data.get(id),
+    put: async (id, record) => {
+      puts += 1
+      data.set(id, record)
+    },
+    delete: async (id) => {
+      deletes += 1
+      data.delete(id)
+    },
+  }
+
+  const ledger = createUnreadLedger({
+    store,
+    status: () => ({
+      mark: async (sessionId, action) => {
+        if (missing.has(sessionId)) {
+          throw Object.assign(new Error('not found'), { code: 'session-status/not-found' })
+        }
+        marks.push({ sessionId, action })
+      },
+    }),
+    getConfig: () => config,
+    isSubagent: id => subagents.has(id),
+    now: () => clock,
+  })
+
+  return {
+    ledger,
+    data,
+    marks,
+    missing,
+    subagents,
+    get puts() { return puts },
+    get deletes() { return deletes },
+    setConfig(patch: Partial<UnreadConfig>) { config = { ...config, ...patch } },
+    advance(ms: number) { clock += ms },
+  }
+}
+
+test('onBaseline restores persisted unread sessions, prunes missing ones, and captures live unread', async () => {
+  const h = createHarness({
+    's-restored': { completedTurn: 4, failed: false, manual: false, updatedAt: 100 },
+    's-deleted': { completedTurn: 2, failed: true, manual: false, updatedAt: 200 },
+    's-already-live': { completedTurn: 1, failed: false, manual: true, updatedAt: 300 },
+  })
+  h.missing.add('s-deleted')
+
+  const baseline: ReadStateSnapshot[] = [
+    { sessionId: 's-already-live', completedTurn: 1, failed: false, readTurn: 0, manualUnread: true },
+    { sessionId: 's-new-live', completedTurn: 3, failed: true, readTurn: 2, manualUnread: false },
+  ]
+  await h.ledger.onBaseline(baseline)
+
+  assert.deepEqual(h.marks, [
+    { sessionId: 's-restored', action: { type: 'unread' } },
+  ])
+  assert.equal(h.data.has('s-deleted'), false, 'deleted session is pruned from durable store')
+  assert.equal(h.data.has('s-restored'), true)
+  assert.deepEqual(h.data.get('s-new-live'), {
+    completedTurn: 3,
+    failed: true,
+    manual: false,
+    updatedAt: 10_000,
+  })
+})
+
+test('deduplicates identical writes to avoid SSD write amplification', async () => {
+  const h = createHarness()
+  await h.ledger.onTurnEnd('s1', 2, false, false)
+  assert.equal(h.puts, 1)
+
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 2,
+    failed: false,
+    readTurn: 1,
+    manualUnread: false,
+  })
+  assert.equal(h.puts, 1, 'identical facts do not trigger a second durable write')
+})
+
+test('natural unread enter promotes to manualUnread without arming pending clear', async () => {
+  const h = createHarness()
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 5,
+    failed: true,
+    readTurn: 4,
+    manualUnread: false,
+  })
+
+  await h.ledger.onGuardRequest({
+    action: 'enter',
+    sessionId: 's1',
+    clientId: 'tab-1',
+    wasUnread: true,
+    wasManualUnread: false,
+  })
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'unread' } }])
+
+  // Now simulate explicit manual "Mark as read" immediately afterward: must clear right away.
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 5,
+    failed: true,
+    readTurn: 5,
+    manualUnread: false,
+  })
+  assert.equal(h.marks.length, 1, 'manual mark-as-read is not reverted')
+  assert.equal(h.data.has('s1'), false)
+})
+
+test('restored/manual unread enter absorbs exactly one native clear and lets subsequent manual read succeed', async () => {
+  const h = createHarness({
+    s1: { completedTurn: 0, failed: false, manual: true, updatedAt: 500 },
+  })
+  await h.ledger.onBaseline([
+    { sessionId: 's1', completedTurn: 0, failed: false, readTurn: 0, manualUnread: true },
+  ])
+  h.marks.length = 0
+
+  await h.ledger.onGuardRequest({
+    action: 'enter',
+    sessionId: 's1',
+    clientId: 'tab-1',
+    wasUnread: true,
+    wasManualUnread: true,
+  })
+
+  // First clear comes from native acknowledge.ts on entry: absorbed & re-marked unread.
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 0,
+    failed: false,
+    readTurn: 0,
+    manualUnread: false,
+  })
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'unread' } }])
+  assert.equal(h.data.has('s1'), true, 'persisted record is retained when absorbing native entry clear')
+
+  // Host echoes back unread.
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 0,
+    failed: false,
+    readTurn: 0,
+    manualUnread: true,
+  })
+
+  // Second clear comes from user clicking "Mark as read": succeeds and deletes store record.
+  await h.ledger.onStatusChanged({
+    sessionId: 's1',
+    completedTurn: 0,
+    failed: false,
+    readTurn: 0,
+    manualUnread: false,
+  })
+  assert.equal(h.marks.length, 1)
+  assert.equal(h.data.has('s1'), false)
+})
+
+test('race recovery resurrects unread only when wasUnread is true, never after prior manual read', async () => {
+  const h = createHarness({
+    s1: { completedTurn: 3, failed: false, manual: false, updatedAt: 100 },
+    s2: { completedTurn: 4, failed: false, manual: false, updatedAt: 100 },
+  })
+  await h.ledger.onBaseline([
+    { sessionId: 's1', completedTurn: 3, failed: false, readTurn: 2, manualUnread: false },
+    { sessionId: 's2', completedTurn: 4, failed: false, readTurn: 3, manualUnread: false },
+  ])
+  h.marks.length = 0
+
+  // Native acknowledge beat HTTP enter for s1.
+  await h.ledger.onStatusChanged({ sessionId: 's1', completedTurn: 3, failed: false, readTurn: 3, manualUnread: false })
+  h.advance(20)
+  await h.ledger.onGuardRequest({ action: 'enter', sessionId: 's1', clientId: 'tab-1', wasUnread: true, wasManualUnread: false })
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'unread' } }])
+  assert.equal(h.data.has('s1'), true)
+
+  // User manually marked s2 read in sidebar, then clicked s2 300ms later (wasUnread: false).
+  h.marks.length = 0
+  await h.ledger.onStatusChanged({ sessionId: 's2', completedTurn: 4, failed: false, readTurn: 4, manualUnread: false })
+  h.advance(300)
+  await h.ledger.onGuardRequest({ action: 'enter', sessionId: 's2', clientId: 'tab-1', wasUnread: false, wasManualUnread: false })
+  assert.deepEqual(h.marks, [], 'intentionally read session must not resurrect on subsequent click')
+  assert.equal(h.data.has('s2'), false)
+})
+
+test('turn/end on actively viewed session immediately promotes to manualUnread so dot stays visible', async () => {
+  const h = createHarness()
+  await h.ledger.onGuardRequest({ action: 'enter', sessionId: 's1', clientId: 'tab-1', wasUnread: false, wasManualUnread: false })
+  await h.ledger.onTurnEnd('s1', 7, true, false)
+
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'unread' } }])
+  assert.deepEqual(h.data.get('s1'), { completedTurn: 7, failed: true, manual: false, updatedAt: 10_000 })
+
+  // After client leaves, a subsequent turn/end no longer promotes prematurely.
+  h.marks.length = 0
+  await h.ledger.onGuardRequest({ action: 'leave', sessionId: 's1', clientId: 'tab-1' })
+  await h.ledger.onTurnEnd('s1', 8, false, false)
+  assert.deepEqual(h.marks, [])
+})
+
+test('clear request and user reply honor clearOnReply and disarm pending guards', async () => {
+  const h = createHarness({
+    s1: { completedTurn: 5, failed: false, manual: false, updatedAt: 100 },
+    s2: { completedTurn: 2, failed: false, manual: true, updatedAt: 100 },
+  })
+  await h.ledger.onBaseline([
+    { sessionId: 's1', completedTurn: 5, failed: false, readTurn: 4, manualUnread: true },
+    { sessionId: 's2', completedTurn: 2, failed: false, readTurn: 2, manualUnread: true },
+  ])
+  h.marks.length = 0
+
+  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1' })
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 5 } }])
+  assert.equal(h.data.has('s1'), false)
+
+  h.marks.length = 0
+  h.setConfig({ clearOnReply: false })
+  await h.ledger.onUserReply('s2', false)
+  assert.deepEqual(h.marks, [], 'clearOnReply=false keeps unread mark on reply')
+  assert.equal(h.data.has('s2'), true)
+
+  h.setConfig({ clearOnReply: true })
+  await h.ledger.onUserReply('s2', false)
+  assert.deepEqual(h.marks, [{ sessionId: 's2', action: { type: 'read', throughTurn: 2 } }])
+  assert.equal(h.data.has('s2'), false)
+})
+
+test('subagent sessions are excluded from persistence and guard marks', async () => {
+  const h = createHarness()
+  h.subagents.add('sub-1')
+  await h.ledger.onTurnEnd('sub-1', 1, false, true)
+  await h.ledger.onStatusChanged({ sessionId: 'sub-1', completedTurn: 1, failed: false, readTurn: 0, manualUnread: true })
+  assert.equal(h.data.has('sub-1'), false)
+  assert.deepEqual(h.marks, [])
+})
+
+test('immediate rule keeps persistence while allowing native clears without interference', async () => {
+  const h = createHarness({}, { readRule: 'immediate', persistUnread: true })
+  await h.ledger.onTurnEnd('s1', 3, false, false)
+  assert.equal(h.data.has('s1'), true)
+
+  await h.ledger.onGuardRequest({ action: 'enter', sessionId: 's1', clientId: 'tab-1', wasUnread: true, wasManualUnread: false })
+  assert.deepEqual(h.marks, [])
+
+  await h.ledger.onStatusChanged({ sessionId: 's1', completedTurn: 3, failed: false, readTurn: 3, manualUnread: false })
+  assert.deepEqual(h.marks, [])
+  assert.equal(h.data.has('s1'), false)
+})
+
+test('enabling persistUnread snapshots currently live unread sessions', async () => {
+  const h = createHarness({}, { persistUnread: false })
+  await h.ledger.onBaseline([
+    { sessionId: 's1', completedTurn: 2, failed: false, readTurn: 1, manualUnread: false },
+  ])
+  assert.equal(h.data.size, 0)
+
+  h.setConfig({ persistUnread: true })
+  await h.ledger.onConfigUpdated()
+  assert.equal(h.data.has('s1'), true)
+})
