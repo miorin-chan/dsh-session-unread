@@ -148,3 +148,33 @@ test('registers 8-locale labels and settings slot and cleans up on dispose', () 
   assert.equal(locales.size, 0, 'disposing removes locale namespace')
   assert.equal(slots.size, 0, 'disposing removes settings panel slot')
 })
+
+test('switching sessions and hiding the page notify the guard, disabling the plugin sends no late request', t => {
+  const { ctx, effects, sessionsList } = fakeContext()
+  const events = new EventTarget()
+  const originalWindow = globalThis.window
+  Object.assign(globalThis, { document: new EventTarget(), window: events })
+  t.after(() => {
+    Object.assign(globalThis, { window: originalWindow })
+    Reflect.deleteProperty(globalThis, 'document')
+  })
+  const calls: unknown[] = []
+  t.mock.method(globalThis, 'fetch', async (path: string, options: RequestInit) => {
+    const { action, sessionId } = JSON.parse(String(options.body))
+    calls.push([path, action, sessionId, options.keepalive])
+    return Response.json({ ok: true })
+  })
+  const select = (id: string) => sessionsList.set({ phase: 'ready', ids: [], byId: { [id]: { id, retainedBy: { mainView: 1 } } } })
+  const guard = '/api/dsh-session-unread/guard'
+  select('a')
+  plugin.apply(ctx)
+  select('b')
+  events.dispatchEvent(new Event('pagehide'))
+  assert.deepEqual(calls, [[guard, 'enter', 'a', false], [guard, 'leave', 'a', false],
+    [guard, 'enter', 'b', false], [guard, 'leave', 'b', true]])
+  for (const effect of effects) effect.dispose()
+  events.dispatchEvent(new Event('pagehide'))
+  select('c')
+  assert.equal(sessionsList.count, 0)
+  assert.equal(calls.length, 4)
+})

@@ -29,6 +29,9 @@ function createClientId(): string {
   return `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+// One client module per window. A service rebind in that window reuses its guard membership.
+const clientId = createClientId()
+
 function isWindowFocusedAndVisible(): boolean {
   return typeof document !== 'undefined'
     && document.visibilityState === 'visible'
@@ -88,7 +91,6 @@ function latestEndedTurn(binding: SessionBinding | undefined): number {
 export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>): () => void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return () => {}
 
-  const clientId = createClientId()
   const tracker = new ReadConditionTracker()
   const knownUnread = new Set<string>()
 
@@ -116,7 +118,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
   }
 
   function postGuard(request: GuardRequest, keepalive = false): void {
-    if (disposed && !keepalive) return
+    if (disposed) return
     void fetch(GUARD_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -470,10 +472,9 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
   onSessionsListChanged()
 
   return () => {
+    // DSH removes the Host route and its in-memory guards before deactivating the client.
+    // Only a session switch or pagehide should send leave while the plugin is active.
     disposed = true
-    if (selectedId !== undefined) {
-      postGuard({ action: 'leave', sessionId: selectedId, clientId }, true)
-    }
     unsubList()
     unsubStatus()
     unsubReady()
