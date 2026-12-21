@@ -20,7 +20,7 @@ Disable it in **Plugins** to unload it and return to native clear-on-open behavi
   Deleted sessions are pruned automatically; subagent sessions are excluded.
 - **Independently toggleable read conditions**: Open the plugin's detail page in **Plugins**
   and configure each switch under **Read conditions**:
-  - **Stay continuously in session** *(on by default, default `3 s`, range `1–300 s`)*:
+  - **Stay continuously in session** *(on by default, default `2 s`, range `1–300 s`)*:
     requires staying continuously in the focused conversation window for the configured duration.
     Switching sessions, blurring or hiding the window, switching away from the Chat tab,
     or opening another panel resets the dwell timer.

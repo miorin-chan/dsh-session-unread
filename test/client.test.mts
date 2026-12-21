@@ -62,7 +62,7 @@ function fakeContext() {
   const formStore = observable({
     status: 'ready',
     writable: true,
-    value: { persistUnread: true, requireDwell: true, dwellSeconds: 3, requireBottom: true, clearOnReply: true },
+    value: { persistUnread: true, requireDwell: true, dwellSeconds: 2, requireBottom: true, clearOnReply: true },
   })
   const sessionsList = observable({ phase: 'ready', ids: [], byId: {} })
   const sessionStatus = Object.assign(observable(new Map()), {
