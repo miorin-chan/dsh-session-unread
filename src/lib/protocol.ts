@@ -10,7 +10,7 @@ export const GUARD_ENDPOINT = '/api/dsh-session-unread/guard'
 
 export const MIN_DWELL_SECONDS = 1
 export const MAX_DWELL_SECONDS = 300
-export const DEFAULT_DWELL_SECONDS = 2
+export const DEFAULT_DWELL_SECONDS = 1
 export const BOTTOM_THRESHOLD_PX = 24
 
 export interface UnreadConfig {

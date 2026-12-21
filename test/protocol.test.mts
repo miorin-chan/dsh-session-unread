@@ -12,12 +12,12 @@ import {
   parsePersistedUnreadRecord,
 } from '../lib/protocol.js'
 
-test('default config uses 2s dwell with dwell, bottom, persistence, and reply clearing enabled', () => {
-  assert.equal(DEFAULT_DWELL_SECONDS, 2)
+test('default config uses 1s dwell with dwell, bottom, persistence, and reply clearing enabled', () => {
+  assert.equal(DEFAULT_DWELL_SECONDS, 1)
   assert.deepEqual(DEFAULT_CONFIG, {
     persistUnread: true,
     requireDwell: true,
-    dwellSeconds: 2,
+    dwellSeconds: 1,
     requireBottom: true,
     clearOnReply: true,
   })

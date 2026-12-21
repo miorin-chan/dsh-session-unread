@@ -8,7 +8,7 @@ test('host plugin declares storageDomain and sessions in inject and validates vo
   const cfg = Config({})
   assert.equal(cfg.persistUnread.get(), true)
   assert.equal(cfg.requireDwell.get(), true)
-  assert.equal(cfg.dwellSeconds.get(), 2)
+  assert.equal(cfg.dwellSeconds.get(), 1)
   assert.equal(cfg.requireBottom.get(), true)
   assert.equal(cfg.clearOnReply.get(), true)
 })
