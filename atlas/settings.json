@@ -5,6 +5,8 @@
     {
       "id": "enabled",
       "control": "switch",
+      "group": "@miorin/dsh-atlas-profile#notify",
+      "keywords": {"en":["mark read"],"zh":["已读","停留","滚到底部"]},
       "title": {
         "de": "Ungelesen? Nur keine Eile.",
         "en": "Unread? No rush.",
