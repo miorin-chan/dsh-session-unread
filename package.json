@@ -26,6 +26,7 @@
     "lib/",
     "THIRD-PARTY-NOTICES.txt",
     "cordis.patch.yml",
+    "atlas/settings.json",
     "locale/*.json",
     "icon.svg",
     "README.md",
