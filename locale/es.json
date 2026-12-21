@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "No leídos persistentes",
+    "title": "¿No leído? Sin prisa.",
     "description": "Conserva las marcas de sesiones no leídas tras reiniciar DSH y permite activar por separado las condiciones de lectura: permanencia continua, bajar al final tras las demás condiciones y responder."
   }
 }

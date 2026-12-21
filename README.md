@@ -10,8 +10,8 @@ Requires DeepSeek Harness 0.3.0-rc.4 or newer (Web / Desktop profile with `ui-se
 
 Run `pnpm install` in this directory to build the plugin.
 In DeepSeek Harness, open **Plugins** > **Add plugin**, choose this directory, or call `install_bundle` with its path.
-The bundle appears as **Persistent unread**.
-Disable it in **Plugins** to unload it and return to native clear-on-open behavior.
+The bundle appears as **Unread? No rush.** Disable it in **Plugins** to unload it and return
+to native clear-on-open behavior.
 
 ## What it does
 

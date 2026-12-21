@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Persistent unread",
+    "title": "Unread? No rush.",
     "description": "Persist unread session reminders across restarts and independently toggle read conditions: continuous stay, scrolling to the bottom after other conditions are met, and replying.",
     "detail": "docs/DETAIL.md"
   }
