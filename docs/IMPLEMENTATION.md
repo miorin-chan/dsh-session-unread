@@ -1,6 +1,6 @@
 # 实现说明
 
-本文记录 `@miorin/dsh-session-unread` 的架构、宿主与客户端协作协议以及所依赖的 DSH 0.3.0-rc.4 宿主契约，
+本文记录 `@miorin/dsh-session-unread` 的架构、宿主与客户端协作协议以及所依赖的当前 DSH 宿主契约，
 以便后续升级 DSH 时核对不变量。
 
 ## 架构总览
@@ -22,7 +22,7 @@
 
 ## 原生 `acknowledge.ts` 保护机制
 
-在 DSH 0.3.0-rc.4 中，`@deepseek-ai/dsh-client-ui-session-status` 会在满足以下条件时自动清除未读：
+在当前 DSH 中，`@deepseek-ai/dsh-client-ui-session-status` 会在满足以下条件时自动清除未读：
 
 1. 自然完成未读（`manualUnread === false && completedTurn > readTurn`）：
    - `UiSessionStatus` 在 `id === viewing` 时立即隐藏自然未读。
@@ -47,7 +47,7 @@
 
 ## 依赖的宿主 DOM 标记
 
-`src/client/observer.ts` 通过以下 DSH 0.3.0-rc.4 内部 DOM 属性定位主聊天滚动区（升级 DSH 时需复核）：
+`src/client/observer.ts` 通过以下当前 DSH 内部 DOM 属性定位主聊天滚动区（升级 DSH 时需复核）：
 
 - `[data-conversation-content][data-conversation-variant="main"][data-content-phase="active"]`
 - `data-conversation-session`

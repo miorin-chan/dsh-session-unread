@@ -4,7 +4,7 @@
 
 Persist unread session reminders across restarts and toggle each read condition independently.
 
-Requires DeepSeek Harness 0.3.0-rc.4 or newer (Web / Desktop profile with `ui-session-status` and `storageDomain`).
+Requires a Web or Desktop profile with `ui-session-status` and `storageDomain`.
 
 ## Installation
 

@@ -4,7 +4,7 @@
 
 重启 DSH 后保留未读会话标记，并独立开关各项已读条件。
 
-需要 DeepSeek Harness 0.3.0-rc.4 或更新版本（含 `ui-session-status` 与 `storageDomain` 的 Web / 桌面配置）。
+需要含 `ui-session-status` 与 `storageDomain` 的 Web / 桌面配置。
 
 ## 安装
 
