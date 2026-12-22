@@ -1,1 +1,1 @@
-<!-- Preview image pending. Add the guide link once this repository is public. -->
+![侧栏里的未读会话标记](assets/screenshots/main-light.png)

@@ -1,1 +1,1 @@
-<!-- Preview image pending. Add the guide link once this repository is public. -->
+![Unread marks on sessions in the sidebar](assets/screenshots/main-en-light.png)
