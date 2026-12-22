@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Unread? No rush.",
-    "description": "Persist unread session reminders across restarts and independently toggle read conditions: continuous stay, scrolling to the bottom after other conditions are met, and replying.",
+    "description": "Keeps unread marks on sessions after DSH restarts, and lets you decide when a session counts as read.",
     "detail": "docs/DETAIL.md"
   }
 }

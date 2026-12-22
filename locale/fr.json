@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Non lu ? Rien ne presse.",
-    "description": "Conserve les rappels de sessions non lues après le redémarrage de DSH et permet d’activer séparément chaque condition de lecture : présence continue, défilement en bas après les autres conditions et réponse."
+    "description": "Conserve les marques de session non lue après le redémarrage de DSH et vous laisse décider quand une session est considérée comme lue."
   }
 }

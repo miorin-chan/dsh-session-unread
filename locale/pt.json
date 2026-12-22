@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Não lido? Sem pressa.",
-    "description": "Mantém os avisos de sessões não lidas após reiniciar o DSH e permite ativar separadamente cada condição de leitura: permanência contínua, rolar até o fim após as demais condições e responder."
+    "description": "Mantém as marcas de sessão não lida após reiniciar o DSH e permite que você decida quando uma sessão conta como lida."
   }
 }
