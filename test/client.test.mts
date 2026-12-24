@@ -118,7 +118,7 @@ test('declares all required Client Cordis services in inject', () => {
     'slots',
     'sessions',
     'uiSession',
-    'uiSession.sessionStatus',
+    'uiSession:sessionStatus',
     'layout',
     'configForms',
   ])

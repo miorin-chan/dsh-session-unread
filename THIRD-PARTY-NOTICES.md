@@ -7,8 +7,8 @@ The published artifacts bundle third-party code from these packages:
 
 | Package | Version | License | Bundled in | Source |
 | --- | --- | --- | --- | --- |
-| `@deepseek-ai/cosmokit` | `1.10.1` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/cosmokit> |
-| `@deepseek-ai/schemastery` | `3.20.1` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/schemastery> |
+| `@deepseek-ai/cosmokit` | `1.10.2-alpha.3` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/cosmokit> |
+| `@deepseek-ai/schemastery` | `3.20.2-alpha.3` | MIT | `index.js` | <https://github.com/deepseek-ai/deepseek-harness/tree/main/vendor/schemastery> |
 
 ### License Texts
 

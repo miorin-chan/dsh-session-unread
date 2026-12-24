@@ -25,7 +25,7 @@ export const inject = [
   'slots',
   'sessions',
   'uiSession',
-  'uiSession.sessionStatus',
+  'uiSession:sessionStatus',
   'layout',
   'configForms',
 ] as const
