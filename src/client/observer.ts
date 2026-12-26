@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { fetchBridge } from '@miorin/dsh-http-bridge/client'
 import {
   GUARD_ENDPOINT,
   hasViewingReadCondition,
@@ -116,10 +117,9 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
 
   function postGuard(request: GuardRequest, keepalive = false): void {
     if (disposed) return
-    void fetch(GUARD_ENDPOINT, {
+    void fetchBridge(GUARD_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
+      json: request,
       keepalive,
     }).catch(() => {})
   }

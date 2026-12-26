@@ -88,6 +88,7 @@
     "@deepseek-ai/dsh-settings": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-storage-domain": "0.4.0-alpha.1",
     "@deepseek-ai/schemastery": "3.20.2-alpha.3",
+    "@miorin/dsh-http-bridge": "0.1.0",
     "@miorin/dsh-plugin-knobs-ui": "0.1.2",
     "@miorin/dsh-plugin-test-kit": "0.1.1",
     "@types/node": "22.20.5",

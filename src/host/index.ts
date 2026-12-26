@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 // @deepseek-ai/schemastery 3.20.1, src/index.ts (object, boolean, union, const, number), MIT.
 import Schema from '@deepseek-ai/schemastery'
+import { jsonResponse, registerFetchRoute } from '@miorin/dsh-http-bridge/host'
 import type { ZodType } from 'zod'
 import { createUnreadLedger, type SessionStatusSink, type UnreadStore } from '../lib/ledger.js'
 import {
@@ -167,29 +168,30 @@ export async function apply(ctx: Context, config: ReturnType<typeof Config> = Co
   })
 
   ctx.inject(['connection'], (scope) => {
-    scope.effect(() => scope.connection.fetch.register({
+    registerFetchRoute(scope, {
       path: GUARD_ENDPOINT,
       methods: ['GET', 'POST'],
       requestBody: 'buffered',
-      async fetch(request) {
-        if (lifetime.signal.aborted || request.signal.aborted) {
+      description: 'session-unread: authenticated guard route',
+      async handle(request, { signal }) {
+        if (lifetime.signal.aborted || signal.aborted) {
           return new Response(null, { status: 503, headers: NO_STORE_HEADERS })
         }
         if (request.method === 'GET') {
-          return Response.json(ledger.snapshot(), { headers: NO_STORE_HEADERS })
+          return jsonResponse(ledger.snapshot())
         }
         const contentType = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
         if (contentType !== 'application/json') {
-          return Response.json({ error: 'unsupported-media-type' }, { status: 415, headers: NO_STORE_HEADERS })
+          return jsonResponse({ error: 'unsupported-media-type' }, 415)
         }
         const body: unknown = await request.json().catch(() => null)
         const parsed = parseGuardRequest(body)
         if (parsed === undefined) {
-          return Response.json({ error: 'invalid-guard-request' }, { status: 400, headers: NO_STORE_HEADERS })
+          return jsonResponse({ error: 'invalid-guard-request' }, 400)
         }
         await ledger.onGuardRequest(parsed)
-        return Response.json({ ok: true }, { headers: NO_STORE_HEADERS })
+        return jsonResponse({ ok: true })
       },
-    }), 'session-unread: authenticated guard route')
+    })
   })
 }
