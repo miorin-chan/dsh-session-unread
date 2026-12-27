@@ -57,8 +57,6 @@ function findMainChatScroller(sessionId: string): {
     if (container.getAttribute('data-conversation-session') !== sessionId) continue
     const scroller = container.querySelector<HTMLElement>('[data-conversation-scroll]')
     if (scroller === null) continue
-    // A view overlay (e.g. Trajectory) takes over the scroll area without showing the Chat transcript.
-    if (scroller.querySelector('[data-conversation-composer-overlay]') !== null) continue
     const flow = scroller.querySelector<HTMLElement>('[data-chat-flow]')
     if (flow === null) continue
     return { scroller, flow }

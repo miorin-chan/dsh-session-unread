@@ -51,7 +51,7 @@
 
 - `[data-conversation-content][data-conversation-variant="main"][data-content-phase="active"]`
 - `data-conversation-session`
-- `[data-conversation-scroll]`、`[data-conversation-composer-overlay]`
+- `[data-conversation-scroll]`
 - `[data-chat-flow]`、`[data-chat-turn-spacer]`
 
 滚底判定沿用 DSH `use-chat-reading.ts` 的 `FOLLOW_THRESHOLD = 24` px，
