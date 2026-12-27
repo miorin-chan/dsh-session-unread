@@ -14,10 +14,12 @@ const stubComponent = () => null
 const loaded = loadClientBundle(new URL('../client.js', import.meta.url), {
   expectedId: '@miorin/dsh-session-unread',
   react: {
+    forwardRef: (fn: unknown) => fn,
     useCallback: (fn: unknown) => fn,
     useEffect: () => {},
     useId: () => 'test-id',
     useMemo: (fn: () => unknown) => fn(),
+    useRef: (init: unknown) => ({ current: init }),
     useState: (init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, () => {}],
     useSyncExternalStore: (_sub: unknown, get: () => unknown) => get(),
   },

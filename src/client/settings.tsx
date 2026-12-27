@@ -3,7 +3,7 @@
  * `@miorin/dsh-plugin-knobs-ui` and native `@deepseek-ai/dsh-client-ui-primitives`.
  */
 
-import { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react'
+import { useId } from 'react'
 import {
   Button,
   IconAlarmClockOutlineMedium,
@@ -24,9 +24,9 @@ import {
   KNOBS_RESET_BUTTON_CLASS,
   KnobRow,
   KnobsPanel,
-  knobsFeedbackKey,
-  knobsFeedbackTone,
-  useKnobSave,
+  useKnobConfigForm,
+  useKnobField,
+  useKnobNumberDraft,
 } from '@miorin/dsh-plugin-knobs-ui'
 import {
   DEFAULT_CONFIG,
@@ -71,33 +71,48 @@ const EXTRA_STYLES = `
 `
 
 function SettingsBody({ form, t }: Omit<SettingsProps, 'view'>) {
-  const subscribe = useCallback((listener: () => void) => form.subscribe(listener), [form])
-  const getSnapshot = useCallback(() => form.getSnapshot(), [form])
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  const { status, value, writable } = snapshot
+  const { status, writable, value: config } = useKnobConfigForm(form, normalizeConfig)
 
-  const config = normalizeConfig(value)
-  const canEdit = status === 'ready' && writable
+  const persistField = useKnobField({
+    value: config.persistUnread,
+    status,
+    writable,
+    save: next => form.set('persistUnread', next),
+  })
+  const requireDwellField = useKnobField({
+    value: config.requireDwell,
+    status,
+    writable,
+    save: next => form.set('requireDwell', next),
+  })
+  const dwellField = useKnobField({
+    value: config.dwellSeconds,
+    status,
+    writable,
+    save: next => form.set('dwellSeconds', next),
+  })
+  const requireBottomField = useKnobField({
+    value: config.requireBottom,
+    status,
+    writable,
+    save: next => form.set('requireBottom', next),
+  })
+  const replyField = useKnobField({
+    value: config.clearOnReply,
+    status,
+    writable,
+    save: next => form.set('clearOnReply', next),
+  })
 
-  const savePersist = useKnobSave<boolean>(next => form.set('persistUnread', next))
-  const saveRequireDwell = useKnobSave<boolean>(next => form.set('requireDwell', next))
-  const saveDwell = useKnobSave<number>(next => form.set('dwellSeconds', next))
-  const saveRequireBottom = useKnobSave<boolean>(next => form.set('requireBottom', next))
-  const saveReply = useKnobSave<boolean>(next => form.set('clearOnReply', next))
-
-  const activePersist = savePersist.pending ?? config.persistUnread
-  const activeRequireDwell = saveRequireDwell.pending ?? config.requireDwell
-  const activeDwell = saveDwell.pending ?? config.dwellSeconds
-  const activeRequireBottom = saveRequireBottom.pending ?? config.requireBottom
-  const activeReply = saveReply.pending ?? config.clearOnReply
-
-  const [dwellDraft, setDwellDraft] = useState(() => String(activeDwell))
-  const [dwellInvalid, setDwellInvalid] = useState(false)
-
-  useEffect(() => {
-    setDwellDraft(String(activeDwell))
-    setDwellInvalid(false)
-  }, [activeDwell])
+  const dwellDraft = useKnobNumberDraft({
+    value: dwellField.value,
+    defaultValue: DEFAULT_DWELL_SECONDS,
+    canEdit: !dwellField.disabled,
+    parse: parseDwellSeconds,
+    onCommitValue: (parsed) => {
+      void dwellField.commit(parsed)
+    },
+  })
 
   const persistId = useId()
   const requireDwellId = useId()
@@ -105,94 +120,19 @@ function SettingsBody({ form, t }: Omit<SettingsProps, 'view'>) {
   const requireBottomId = useId()
   const replyId = useId()
 
-  const persistBusy = savePersist.pending !== undefined || status === 'loading'
-  const requireDwellBusy = saveRequireDwell.pending !== undefined || status === 'loading'
-  const dwellBusy = saveDwell.pending !== undefined || status === 'loading'
-  const requireBottomBusy = saveRequireBottom.pending !== undefined || status === 'loading'
-  const replyBusy = saveReply.pending !== undefined || status === 'loading'
+  const persistFeedback = persistField.rowFeedback(t, `${persistId}-status`)
+  const requireDwellFeedback = requireDwellField.rowFeedback(t, `${requireDwellId}-status`)
+  const requireBottomFeedback = requireBottomField.rowFeedback(t, `${requireBottomId}-status`)
+  const replyFeedback = replyField.rowFeedback(t, `${replyId}-status`)
 
-  const persistFeedback = knobsFeedbackKey({
-    status,
-    writable,
-    saving: savePersist.pending !== undefined,
-    failed: savePersist.failed,
-  })
-  const requireDwellFeedback = knobsFeedbackKey({
-    status,
-    writable,
-    saving: saveRequireDwell.pending !== undefined,
-    failed: saveRequireDwell.failed,
-  })
-  const dwellFeedback = knobsFeedbackKey({
-    status,
-    writable,
-    saving: saveDwell.pending !== undefined,
-    failed: saveDwell.failed,
-  })
-  const requireBottomFeedback = knobsFeedbackKey({
-    status,
-    writable,
-    saving: saveRequireBottom.pending !== undefined,
-    failed: saveRequireBottom.failed,
-  })
-  const replyFeedback = knobsFeedbackKey({
-    status,
-    writable,
-    saving: saveReply.pending !== undefined,
-    failed: saveReply.failed,
-  })
-
-  function togglePersist(): void {
-    if (!canEdit || savePersist.pending !== undefined) return
-    void savePersist.commit(!activePersist)
-  }
-
-  function toggleRequireDwell(): void {
-    if (!canEdit || saveRequireDwell.pending !== undefined) return
-    void saveRequireDwell.commit(!activeRequireDwell)
-  }
-
-  function toggleRequireBottom(): void {
-    if (!canEdit || saveRequireBottom.pending !== undefined) return
-    void saveRequireBottom.commit(!activeRequireBottom)
-  }
-
-  function toggleReply(): void {
-    if (!canEdit || saveReply.pending !== undefined) return
-    void saveReply.commit(!activeReply)
-  }
-
-  function commitDwell(raw: string): void {
-    if (!canEdit) return
-    const parsed = parseDwellSeconds(raw)
-    if (parsed === undefined) {
-      setDwellInvalid(true)
-      return
-    }
-    setDwellInvalid(false)
-    setDwellDraft(String(parsed))
-    if (parsed === config.dwellSeconds) return
-    void saveDwell.commit(parsed)
-  }
-
-  function resetDwell(): void {
-    if (!canEdit || saveDwell.pending !== undefined) return
-    setDwellInvalid(false)
-    setDwellDraft(String(DEFAULT_DWELL_SECONDS))
-    if (config.dwellSeconds === DEFAULT_DWELL_SECONDS) return
-    void saveDwell.commit(DEFAULT_DWELL_SECONDS)
-  }
-
-  const dwellRowFeedback = dwellInvalid
+  const dwellRowFeedback = dwellDraft.invalid
     ? { id: `${dwellId}-status`, text: t('dwellInvalid'), tone: 'alert' as const }
-    : dwellFeedback === undefined
-      ? undefined
-      : { id: `${dwellId}-status`, text: t(dwellFeedback), tone: knobsFeedbackTone(dwellFeedback) }
+    : dwellField.rowFeedback(t, `${dwellId}-status`)
 
-  const conditionsFeedback = activeRequireDwell || activeRequireBottom
+  const conditionsFeedback = requireDwellField.value || requireBottomField.value
     ? undefined
     : {
-      text: t(activeReply ? 'noViewingWithReplyHint' : 'noConditionsManualHint'),
+      text: t(replyField.value ? 'noViewingWithReplyHint' : 'noConditionsManualHint'),
       tone: 'status' as const,
     }
 
@@ -204,26 +144,21 @@ function SettingsBody({ form, t }: Omit<SettingsProps, 'view'>) {
         styles={EXTRA_STYLES}
       >
         <KnobRow
-          aria-busy={persistBusy || undefined}
+          aria-busy={persistField.busy || undefined}
           icon={<IconSaveOutlineMedium size={16} />}
           title={t('persistTitle')}
-          onTitleClick={togglePersist}
-          indicator={persistBusy && <StateDot state="ongoing" size={12} />}
+          onTitleClick={() => { void persistField.commit(!persistField.value) }}
+          indicator={persistField.busy && <StateDot state="ongoing" size={12} />}
           description={t('persistDesc')}
           descriptionId={`${persistId}-help`}
-          feedback={persistFeedback === undefined
-            ? undefined
-            : { id: `${persistId}-status`, text: t(persistFeedback), tone: knobsFeedbackTone(persistFeedback) }}
+          feedback={persistFeedback}
           control={
             <Switch
-              checked={activePersist}
+              checked={persistField.value}
               label={t('persistTitle')}
-              disabled={!canEdit || savePersist.pending !== undefined}
+              disabled={persistField.disabled}
               describedBy={`${persistId}-help${persistFeedback === undefined ? '' : ` ${persistId}-status`}`}
-              onChange={(next) => {
-                if (!canEdit || next === config.persistUnread) return
-                void savePersist.commit(next)
-              }}
+              onChange={(next) => { void persistField.commit(next) }}
             />
           }
         />
@@ -237,71 +172,51 @@ function SettingsBody({ form, t }: Omit<SettingsProps, 'view'>) {
         data-dsh-session-unread-conditions=""
       >
         <KnobRow
-          aria-busy={requireDwellBusy || undefined}
+          aria-busy={requireDwellField.busy || undefined}
           icon={<IconClockOutlineMedium size={16} />}
           title={t('requireDwellTitle')}
-          onTitleClick={toggleRequireDwell}
-          indicator={requireDwellBusy && <StateDot state="ongoing" size={12} />}
+          onTitleClick={() => { void requireDwellField.commit(!requireDwellField.value) }}
+          indicator={requireDwellField.busy && <StateDot state="ongoing" size={12} />}
           description={t('requireDwellDesc')}
           descriptionId={`${requireDwellId}-help`}
-          feedback={requireDwellFeedback === undefined
-            ? undefined
-            : { id: `${requireDwellId}-status`, text: t(requireDwellFeedback), tone: knobsFeedbackTone(requireDwellFeedback) }}
+          feedback={requireDwellFeedback}
           control={
             <Switch
-              checked={activeRequireDwell}
+              checked={requireDwellField.value}
               label={t('requireDwellTitle')}
-              disabled={!canEdit || saveRequireDwell.pending !== undefined}
+              disabled={requireDwellField.disabled}
               describedBy={`${requireDwellId}-help${requireDwellFeedback === undefined ? '' : ` ${requireDwellId}-status`}`}
-              onChange={(next) => {
-                if (!canEdit || next === config.requireDwell) return
-                void saveRequireDwell.commit(next)
-              }}
+              onChange={(next) => { void requireDwellField.commit(next) }}
             />
           }
         />
 
-        {activeRequireDwell && (
+        {requireDwellField.value && (
           <KnobRow
-            aria-busy={dwellBusy || undefined}
+            aria-busy={dwellField.busy || undefined}
             align="start"
             wrap="wide"
             icon={<IconAlarmClockOutlineMedium size={16} />}
             title={t('dwellTitle')}
             titleFor={dwellId}
-            indicator={dwellBusy && <StateDot state="ongoing" size={12} />}
+            indicator={dwellField.busy && <StateDot state="ongoing" size={12} />}
             description={t('dwellDesc')}
             descriptionId={`${dwellId}-help`}
             feedback={dwellRowFeedback}
             control={
               <div className={KNOBS_INPUT_GROUP_CLASS}>
                 <Input
+                  {...dwellDraft.fieldProps}
                   id={dwellId}
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9]*"
                   className="dshsu-dwell-input"
-                  value={dwellDraft}
-                  disabled={!canEdit || saveDwell.pending !== undefined}
-                  aria-invalid={dwellInvalid || undefined}
+                  disabled={dwellField.disabled}
+                  aria-invalid={dwellDraft.invalid || undefined}
                   aria-valuemin={MIN_DWELL_SECONDS}
                   aria-valuemax={MAX_DWELL_SECONDS}
                   aria-describedby={`${dwellId}-help${dwellRowFeedback === undefined ? '' : ` ${dwellId}-status`}`}
-                  onChange={(event) => {
-                    const next = event.currentTarget.value
-                    setDwellDraft(next)
-                    setDwellInvalid(next.trim() !== '' && parseDwellSeconds(next) === undefined)
-                  }}
-                  onBlur={() => { commitDwell(dwellDraft) }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault()
-                      commitDwell(dwellDraft)
-                    } else if (event.key === 'Escape') {
-                      setDwellDraft(String(activeDwell))
-                      setDwellInvalid(false)
-                    }
-                  }}
                 />
                 <span className="dshsu-dwell-unit" aria-hidden="true">{t('dwellUnit')}</span>
                 <Button
@@ -311,8 +226,9 @@ function SettingsBody({ form, t }: Omit<SettingsProps, 'view'>) {
                   className={KNOBS_RESET_BUTTON_CLASS}
                   title={t('dwellReset', { seconds: DEFAULT_CONFIG.dwellSeconds })}
                   aria-label={t('dwellReset', { seconds: DEFAULT_CONFIG.dwellSeconds })}
-                  disabled={!canEdit || saveDwell.pending !== undefined || (activeDwell === DEFAULT_DWELL_SECONDS && !dwellInvalid)}
-                  onClick={resetDwell}
+                  disabled={dwellField.disabled || !dwellDraft.canReset}
+                  onPointerDown={dwellDraft.preventBlurOnPointerDown}
+                  onClick={dwellDraft.resetToDefault}
                 >
                   <IconRefreshOutlineRegular size={14} aria-hidden="true" />
                 </Button>
@@ -322,51 +238,41 @@ function SettingsBody({ form, t }: Omit<SettingsProps, 'view'>) {
         )}
 
         <KnobRow
-          aria-busy={requireBottomBusy || undefined}
+          aria-busy={requireBottomField.busy || undefined}
           icon={<IconMailReadOutlineMedium size={16} />}
           title={t('requireBottomTitle')}
-          onTitleClick={toggleRequireBottom}
-          indicator={requireBottomBusy && <StateDot state="ongoing" size={12} />}
+          onTitleClick={() => { void requireBottomField.commit(!requireBottomField.value) }}
+          indicator={requireBottomField.busy && <StateDot state="ongoing" size={12} />}
           description={t('requireBottomDesc')}
           descriptionId={`${requireBottomId}-help`}
-          feedback={requireBottomFeedback === undefined
-            ? undefined
-            : { id: `${requireBottomId}-status`, text: t(requireBottomFeedback), tone: knobsFeedbackTone(requireBottomFeedback) }}
+          feedback={requireBottomFeedback}
           control={
             <Switch
-              checked={activeRequireBottom}
+              checked={requireBottomField.value}
               label={t('requireBottomTitle')}
-              disabled={!canEdit || saveRequireBottom.pending !== undefined}
+              disabled={requireBottomField.disabled}
               describedBy={`${requireBottomId}-help${requireBottomFeedback === undefined ? '' : ` ${requireBottomId}-status`}`}
-              onChange={(next) => {
-                if (!canEdit || next === config.requireBottom) return
-                void saveRequireBottom.commit(next)
-              }}
+              onChange={(next) => { void requireBottomField.commit(next) }}
             />
           }
         />
 
         <KnobRow
-          aria-busy={replyBusy || undefined}
+          aria-busy={replyField.busy || undefined}
           icon={<IconSendOutlineMedium size={16} />}
           title={t('replyTitle')}
-          onTitleClick={toggleReply}
-          indicator={replyBusy && <StateDot state="ongoing" size={12} />}
+          onTitleClick={() => { void replyField.commit(!replyField.value) }}
+          indicator={replyField.busy && <StateDot state="ongoing" size={12} />}
           description={t('replyDesc')}
           descriptionId={`${replyId}-help`}
-          feedback={replyFeedback === undefined
-            ? undefined
-            : { id: `${replyId}-status`, text: t(replyFeedback), tone: knobsFeedbackTone(replyFeedback) }}
+          feedback={replyFeedback}
           control={
             <Switch
-              checked={activeReply}
+              checked={replyField.value}
               label={t('replyTitle')}
-              disabled={!canEdit || saveReply.pending !== undefined}
+              disabled={replyField.disabled}
               describedBy={`${replyId}-help${replyFeedback === undefined ? '' : ` ${replyId}-status`}`}
-              onChange={(next) => {
-                if (!canEdit || next === config.clearOnReply) return
-                void saveReply.commit(next)
-              }}
+              onChange={(next) => { void replyField.commit(next) }}
             />
           }
         />

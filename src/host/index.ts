@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-storage-domain'
 // @deepseek-ai/schemastery 3.20.1, src/index.ts (object, boolean, union, const, number), MIT.
 import Schema from '@deepseek-ai/schemastery'
 import { jsonResponse, registerFetchRoute } from '@miorin/dsh-http-bridge/host'
+import { defineZodLikeSchema, disableAutoSettingsForm } from '@miorin/dsh-plugin-knobs-ui/host'
 import type { ZodType } from 'zod'
 import { createUnreadLedger, type SessionStatusSink, type UnreadStore } from '../lib/ledger.js'
 import {
@@ -40,17 +41,11 @@ export const Config = Schema.object({
   clearOnReply: Schema.boolean().default(true).volatile(),
 })
 
-const persistedRecordSchema = {
-  parse(value: unknown): PersistedUnreadRecord {
-    return parsePersistedUnreadRecord(value)
-  },
-  safeParse(value: unknown) {
-    if (!isPersistedUnreadRecord(value)) {
-      return { success: false as const, error: new TypeError('Invalid persisted unread session record') }
-    }
-    return { success: true as const, data: parsePersistedUnreadRecord(value) }
-  },
-} as unknown as ZodType<PersistedUnreadRecord>
+const persistedRecordSchema = defineZodLikeSchema<PersistedUnreadRecord, ZodType<PersistedUnreadRecord>>({
+  parse: parsePersistedUnreadRecord,
+  guard: isPersistedUnreadRecord,
+  message: 'Invalid persisted unread session record',
+})
 
 function sourceKind(source: unknown): string | undefined {
   if (typeof source !== 'object' || source === null || !('kind' in source)) return undefined
@@ -116,9 +111,7 @@ export async function apply(ctx: Context, config: ReturnType<typeof Config> = Co
     await domain.close()
   }, 'session-unread: close storage domain')
 
-  ctx.inject(['settings'], (scope) => {
-    scope.effect(() => scope.settings.configure({ auto: false }, ctx.fiber), 'session-unread: custom settings panel')
-  })
+  disableAutoSettingsForm(ctx, 'session-unread: custom settings panel')
 
   ctx.on('loader/volatile-update' as never, () => {
     void ledger.onConfigUpdated()
