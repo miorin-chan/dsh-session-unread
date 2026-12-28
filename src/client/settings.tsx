@@ -21,9 +21,9 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   KNOBS_INPUT_GROUP_CLASS,
-  KNOBS_RESET_BUTTON_CLASS,
   KnobRow,
   KnobsPanel,
+  knobResetButtonProps,
   useKnobConfigForm,
   useKnobField,
   useKnobNumberDraft,
@@ -220,18 +220,12 @@ function SettingsBody({ form, t }: Omit<SettingsProps, 'view'>) {
                 />
                 <span className="dshsu-dwell-unit" aria-hidden="true">{t('dwellUnit')}</span>
                 <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className={KNOBS_RESET_BUTTON_CLASS}
-                  title={t('dwellReset', { seconds: DEFAULT_CONFIG.dwellSeconds })}
-                  aria-label={t('dwellReset', { seconds: DEFAULT_CONFIG.dwellSeconds })}
+                  {...knobResetButtonProps(t('dwellReset', { seconds: DEFAULT_CONFIG.dwellSeconds }), t('dwellTitle'))}
+                  icon={<IconRefreshOutlineRegular />}
                   disabled={dwellField.disabled || !dwellDraft.canReset}
                   onPointerDown={dwellDraft.preventBlurOnPointerDown}
                   onClick={dwellDraft.resetToDefault}
-                >
-                  <IconRefreshOutlineRegular size={14} aria-hidden="true" />
-                </Button>
+                />
               </div>
             }
           />

@@ -121,7 +121,7 @@ test('registers 8-locale labels and renders interactive settings panel in real D
   const switches = () => [...container.querySelectorAll<HTMLButtonElement>('button[role="switch"]')]
   const dwellInput = () => container.querySelector<HTMLInputElement>('.dshsu-dwell-input input')
   const resetButton = () => container.querySelector<HTMLButtonElement>(
-    `button[aria-label="${translate('dwellReset', { seconds: 1 })}"]`,
+    `button[aria-label="${translate('dwellReset', { seconds: 1 })} · ${translate('dwellTitle')}"]`,
   )
   const alertOf = (el: Element | null) => el?.closest('.knobs-item')?.querySelector('[role="alert"]') ?? null
 
