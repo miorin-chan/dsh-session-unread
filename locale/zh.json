@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "未读呢，别急",
+    "title": "未读别急",
     "description": "重启 DSH 后仍保留未读会话标记，并由你决定怎样才算已读。",
     "detail": "docs/DETAIL.zh.md"
   }
