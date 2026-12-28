@@ -1,6 +1,18 @@
 {
   "version": 1,
   "owner": "@miorin/dsh-session-unread",
+  "flags": {
+    "significantWorkflowChange": {
+      "en": "By default, a session is marked as read when you’ve stayed in it for at least one second and the bottom is visible, or when you send a reply. Unread marks survive restarts. You can adjust the rules.",
+      "zh": "默认在会话中连续停留满 1 秒且页面位于底部时标为已读。发送回复也会标为已读。重启后保留未读标记，已读条件可调。",
+      "ja": "既定では、セッションに1秒以上滞在して末尾が表示されている場合、または返信を送信した場合に既読になります。未読マークは再起動後も残り、既読の条件は変更できます。",
+      "de": "Standardmäßig gilt eine Sitzung als gelesen, wenn Sie mindestens eine Sekunde darin waren und das Ende sichtbar ist oder wenn Sie eine Antwort senden. Ungelesen-Markierungen bleiben nach Neustarts erhalten. Die Regeln sind anpassbar.",
+      "es": "Por defecto, la sesión se marca como leída si lleva al menos un segundo en ella y se ve el final, o si envía una respuesta. Las marcas de sesión no leída se conservan al reiniciar. Puede ajustar las condiciones.",
+      "fr": "Par défaut, la session est marquée comme lue si vous y restez au moins une seconde et que la fin est visible, ou si vous envoyez une réponse. Les marques de session non lue persistent au redémarrage. Les critères sont réglables.",
+      "pt": "Por padrão, a sessão é marcada como lida quando você está nela há pelo menos um segundo e o fim está visível ou quando você envia uma resposta. As marcas de sessão não lida persistem após reiniciar. Os critérios são ajustáveis.",
+      "ru": "По умолчанию сеанс считается прочитанным, если вы провели в нём хотя бы секунду и видите конец чата или если вы отправили ответ. Отметки о непрочитанных сеансах сохраняются после перезапуска. Условия можно изменить."
+    }
+  },
   "items": [
     {
       "id": "enabled",
