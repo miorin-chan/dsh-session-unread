@@ -5,32 +5,26 @@ import {
   createObservableSource,
   createTestConfigForm,
   createTestContext,
+  installDomEnvironment,
   loadClientBundle,
 } from '@miorin/dsh-plugin-test-kit'
 
 const ENTRY_ID = 'dsh-session-unread'
 
-const stubComponent = () => null
-const loaded = loadClientBundle(new URL('../client.js', import.meta.url), {
+const bundle = loadClientBundle(new URL('../client.js', import.meta.url), {
   expectedId: '@miorin/dsh-session-unread',
-  react: {
-    forwardRef: (fn: unknown) => fn,
-    useCallback: (fn: unknown) => fn,
-    useEffect: () => {},
-    useId: () => 'test-id',
-    useMemo: (fn: () => unknown) => fn(),
-    useRef: (init: unknown) => ({ current: init }),
-    useState: (init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, () => {}],
-    useSyncExternalStore: (_sub: unknown, get: () => unknown) => get(),
-  },
-  jsxRuntime: {
-    jsx: (type: unknown, props: unknown) => ({ type, props }),
-    jsxs: (type: unknown, props: unknown) => ({ type, props }),
-    Fragment: Symbol.for('react.fragment'),
-  },
-  primitives: new Proxy({}, { get: () => stubComponent }),
 })
-const { plugin } = loaded
+const { plugin } = bundle
+
+function setInputValue(
+  dom: ReturnType<typeof installDomEnvironment>,
+  input: HTMLInputElement,
+  next: string,
+): void {
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!
+  setter.call(input, next)
+  input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+}
 
 function fakeContext() {
   const form = createTestConfigForm({
@@ -82,27 +76,167 @@ test('declares all required Client Cordis services in inject', () => {
   ])
 })
 
-test('registers 8-locale labels and settings slot and cleans up on dispose', () => {
+test('registers 8-locale labels and renders interactive settings panel in real DOM', async t => {
+  const dom = installDomEnvironment({ fromUrl: import.meta.url })
+  const roots = bundle.createRootManager()
   const { ctx, form, sessionsList, sessionStatus, panelInfo } = fakeContext()
+  t.after(async () => {
+    await roots.unmountAllAsync()
+    await ctx.dispose()
+    ctx.assertClean([sessionsList, sessionStatus, sessionStatus.readingReady, panelInfo, form])
+    dom.restore()
+  })
+
   plugin.apply(ctx)
 
   const registeredLocale = ctx.locale.getNamespace(ENTRY_ID)
   assert.ok(registeredLocale, 'locale namespace is registered')
   assertEightLocaleParity(registeredLocale)
+  const translate = ctx.locale.bind(ENTRY_ID)
 
   const slot = ctx.slots.get('plugins.bundle.config')
   assert.ok(slot, 'registers settings panel on plugins.bundle.config')
   assert.equal(slot.options.key, '@miorin/dsh-session-unread')
-  assert.equal(slot.component({ view: 'summary', form, t: (k: string) => k }), null)
-  const page = slot.component({ view: 'page', form, t: (k: string) => k })
-  assert.ok(page, 'renders settings panel in page view')
-  const rendered = page.type(page.props)
-  assert.equal(rendered.props['data-dsh-session-unread-settings'], '')
-  assert.equal(rendered.props.children.length, 2, 'groups persistence and read conditions into two sections')
-  assert.equal(rendered.props.children[1].props['data-dsh-session-unread-conditions'], '')
 
-  ctx.disposeSync()
-  ctx.assertClean([sessionsList, sessionStatus, sessionStatus.readingReady, panelInfo])
+  // Summary view renders empty
+  const summaryView = await roots.mountSlotAsync(slot, {
+    locale: ctx.locale,
+    ownerProps: { view: 'summary', form },
+  })
+  assert.ok(!summaryView.container.firstElementChild)
+  assert.equal(summaryView.container.textContent, '')
+  await summaryView.unmountAsync()
+
+  // Page view renders two sections, 4 switches, and dwellSeconds numeric input
+  const pageView = await roots.mountSlotAsync(slot, {
+    locale: ctx.locale,
+    ownerProps: { view: 'page', form },
+  })
+  const container = pageView.container
+  const settingsRoot = container.querySelector('[data-dsh-session-unread-settings]')
+  assert.ok(settingsRoot)
+  assert.equal(settingsRoot.children.length, 2, 'groups persistence and read conditions into two sections')
+  assert.ok(settingsRoot.children[1].hasAttribute('data-dsh-session-unread-conditions'))
+
+  const switches = () => [...container.querySelectorAll<HTMLButtonElement>('button[role="switch"]')]
+  const dwellInput = () => container.querySelector<HTMLInputElement>('.dshsu-dwell-input input')
+  const resetButton = () => container.querySelector<HTMLButtonElement>(
+    `button[aria-label="${translate('dwellReset', { seconds: 1 })}"]`,
+  )
+  const alertOf = (el: Element | null) => el?.closest('.knobs-item')?.querySelector('[role="alert"]') ?? null
+
+  assert.equal(switches().length, 4)
+  assert.ok(dwellInput())
+  assert.equal(dwellInput()!.value, '1')
+  assert.equal(resetButton()!.disabled, true)
+
+  // Clicking switches calls form.set(...)
+  const [persistSwitch, requireDwellSwitch, requireBottomSwitch, replySwitch] = switches()
+  await roots.act(async () => { persistSwitch.click() })
+  await roots.act(async () => { requireBottomSwitch.click() })
+  await roots.act(async () => { replySwitch.click() })
+  await roots.act(async () => { requireDwellSwitch.click() })
+  assert.deepEqual(form.setCalls, [
+    ['persistUnread', false],
+    ['requireBottom', false],
+    ['clearOnReply', false],
+    ['requireDwell', false],
+  ])
+  assert.ok(!dwellInput(), 'hides dwell duration input when requireDwell is off')
+  assert.equal(
+    container.querySelector('[data-dsh-session-unread-conditions] [role="status"]')?.textContent,
+    translate('noConditionsManualHint'),
+  )
+
+  await roots.act(async () => { requireDwellSwitch.click() })
+  assert.ok(dwellInput())
+  assert.deepEqual(form.setCalls.at(-1), ['requireDwell', true])
+
+  // Invalid dwellSeconds draft stays visible on blur with aria-invalid + alert and skips form.set
+  form.clearWrites()
+  const input = dwellInput()!
+  await roots.act(async () => {
+    input.focus()
+    setInputValue(dom, input, '999')
+  })
+  await roots.act(async () => { input.blur() })
+  assert.equal(input.value, '999')
+  assert.equal(input.getAttribute('aria-invalid'), 'true')
+  assert.equal(alertOf(input)?.textContent, translate('dwellInvalid'))
+  assert.equal(form.setCalls.length, 0)
+
+  // Pressing Escape reverts invalid draft and clears aria-invalid + alert
+  await roots.act(async () => {
+    input.focus()
+    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  })
+  assert.equal(input.value, '1')
+  assert.ok(!input.getAttribute('aria-invalid'))
+  assert.ok(!alertOf(input))
+  assert.equal(form.setCalls.length, 0)
+
+  // Non-numeric draft is also rejected without committing
+  await roots.act(async () => {
+    input.focus()
+    setInputValue(dom, input, 'abc')
+  })
+  await roots.act(async () => { input.blur() })
+  assert.equal(input.value, 'abc')
+  assert.equal(input.getAttribute('aria-invalid'), 'true')
+  assert.equal(form.setCalls.length, 0)
+  await roots.act(async () => {
+    input.focus()
+    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  })
+  assert.equal(input.value, '1')
+
+  // Valid dwellSeconds commits on Enter and enables Reset
+  await roots.act(async () => {
+    input.focus()
+    setInputValue(dom, input, '5')
+  })
+  await roots.act(async () => {
+    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+  assert.deepEqual(form.setCalls, [['dwellSeconds', 5]])
+  assert.equal(input.value, '5')
+  assert.equal(resetButton()!.disabled, false)
+
+  // Reset button (pointerdown + click) prevents blur-commit and resets dwellSeconds to default (1)
+  form.clearWrites()
+  await roots.act(async () => {
+    input.focus()
+    setInputValue(dom, input, '999')
+  })
+  const btn = resetButton()!
+  const pointerDown = new dom.window.Event('pointerdown', { bubbles: true, cancelable: true })
+  await roots.act(async () => {
+    btn.dispatchEvent(pointerDown)
+    btn.click()
+  })
+  assert.equal(pointerDown.defaultPrevented, true)
+  assert.deepEqual(form.setCalls, [['dwellSeconds', 1]])
+  assert.equal(input.value, '1')
+  assert.ok(!input.getAttribute('aria-invalid'))
+  assert.equal(resetButton()!.disabled, true)
+
+  // Failed write displays save-error alert
+  form.setRejectWrites(true)
+  form.clearWrites()
+  await roots.act(async () => { persistSwitch.click() })
+  assert.deepEqual(form.setCalls, [['persistUnread', true]])
+  assert.equal(alertOf(persistSwitch)?.textContent, translate('saveFailed'))
+
+  // Read-only form disables controls and displays read-only feedback
+  form.setRejectWrites(false)
+  await roots.act(async () => { form.setWritable(false) })
+  for (const control of [...switches(), dwellInput()!, resetButton()!]) {
+    assert.equal(control.disabled, true)
+  }
+  assert.equal(
+    replySwitch.closest('.knobs-item')?.querySelector('[role="status"]')?.textContent,
+    translate('readOnly'),
+  )
 })
 
 test('switching sessions and hiding the page notify the guard, disabling the plugin sends no late request', t => {
