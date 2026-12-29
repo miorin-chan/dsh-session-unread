@@ -373,3 +373,33 @@ test('enabling persistUnread snapshots currently live unread sessions', async ()
   await h.ledger.onConfigUpdated()
   assert.equal(h.data.has('s1'), true)
 })
+
+test('stale clear cannot acknowledge a newer completion ahead of the status stream', async () => {
+  for (const persistUnread of [true, false]) {
+    const h = createHarness({}, { persistUnread })
+    const sessionId = 's1'
+    const clear = { action: 'clear', sessionId, clientId: 'tab', throughTurn: 1 } as const
+    await h.ledger.onStatusChanged({ sessionId, completedTurn: 1, readTurn: 0, failed: false, manualUnread: false })
+    await h.ledger.onTurnEnd(sessionId, 2, false, false)
+    await h.ledger.onGuardRequest(clear)
+    assert.deepEqual(h.marks, [])
+    assert.equal(h.data.has(sessionId), persistUnread)
+    await h.ledger.onGuardRequest({ ...clear, throughTurn: 2 })
+    assert.deepEqual(h.marks, [{ sessionId, action: { type: 'read', throughTurn: 2 } }])
+    assert.equal(h.data.size, 0)
+  }
+})
+
+test('first manual reminder in an open session survives automatic clear on an empty baseline', async () => {
+  const h = createHarness()
+  const view = { sessionId: 'old', clientId: 'tab' }
+  await h.ledger.onBaseline([])
+  await h.ledger.onGuardRequest({ ...view, action: 'enter', wasUnread: false, wasManualUnread: false })
+  await h.ledger.onStatusChanged({ sessionId: view.sessionId, completedTurn: 0, readTurn: 0, failed: false, manualUnread: true })
+  await h.ledger.onGuardRequest({ ...view, action: 'clear', throughTurn: 0 })
+  assert.deepEqual(h.marks, [])
+  assert.equal(h.data.get(view.sessionId)?.manual, true)
+  await h.ledger.onTurnEnd(view.sessionId, 1, false, false)
+  await h.ledger.onGuardRequest({ ...view, action: 'clear', throughTurn: 1 })
+  assert.deepEqual(h.marks.at(-1)?.action, { type: 'read', throughTurn: 1 })
+})

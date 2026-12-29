@@ -109,7 +109,12 @@ export type GuardRequest =
   }
   | { readonly action: 'disarm'; readonly sessionId: string; readonly clientId: string }
   | { readonly action: 'leave'; readonly sessionId: string; readonly clientId: string }
-  | { readonly action: 'clear'; readonly sessionId: string; readonly clientId: string }
+  | {
+    readonly action: 'clear'
+    readonly sessionId: string
+    readonly clientId: string
+    readonly throughTurn?: number
+  }
 
 function isValidId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 256 && value === value.trim() && !value.includes('\0')
@@ -134,8 +139,14 @@ export function parseGuardRequest(value: unknown): GuardRequest | undefined {
       return { action: 'disarm', sessionId: body.sessionId, clientId: body.clientId }
     case 'leave':
       return { action: 'leave', sessionId: body.sessionId, clientId: body.clientId }
-    case 'clear':
-      return { action: 'clear', sessionId: body.sessionId, clientId: body.clientId }
+    case 'clear': {
+      const { sessionId, clientId, throughTurn } = body
+      // Older clients do not send a turn. Never downgrade an invalid bound to a legacy clear.
+      if (throughTurn === undefined) return { action: 'clear', sessionId, clientId }
+      return typeof throughTurn === 'number' && Number.isSafeInteger(throughTurn) && throughTurn >= 0
+        ? { action: 'clear', sessionId, clientId, throughTurn }
+        : undefined
+    }
     default:
       return undefined
   }

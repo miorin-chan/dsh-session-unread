@@ -119,13 +119,19 @@ test('host plugin restores persisted unread, handles guard routes, and cleans up
   }))
   assert.equal(badBody.status, 400)
 
-  // Valid clear removes persisted unread and marks read.
-  const clearRes = await routeHandler!(new Request(`http://localhost${GUARD_ENDPOINT}`, {
+  const clear = () => routeHandler!(new Request(`http://localhost${GUARD_ENDPOINT}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'clear', sessionId: 'sess-persisted', clientId: 'tab-1' }),
   }))
-  assert.equal(clearRes.status, 200)
+
+  // A failed mark must leave the durable reminder intact for retry.
+  const mark = ctx.sessionStatus.mark
+  ctx.sessionStatus.mark = async () => { throw Object.assign(new Error('offline'), { code: 'session-status/unavailable' }) }
+  assert.equal((await clear()).status, 503)
+  assert.equal(stored.has('sess-persisted'), true)
+  ctx.sessionStatus.mark = mark
+  assert.equal((await clear()).status, 200)
   assert.equal(stored.has('sess-persisted'), false)
   assert.deepEqual(marks.at(-1), { id: 'sess-persisted', action: { type: 'read', throughTurn: 2 } })
 
@@ -134,4 +140,44 @@ test('host plugin restores persisted unread, handles guard routes, and cleans up
   assert.equal(routeHandler, undefined)
   assert.equal(streamAborted, true)
   assert.equal(domainClosed, true)
+})
+
+test('a storage failure does not drop sibling baseline records or subsequent status frames', async t => {
+  const writes: string[] = []
+  const cleanups: Array<() => Promise<void>> = []
+  const warning = t.mock.method(console, 'warn', () => {})
+  const unread = (sessionId: string) => ({ sessionId, completedTurn: 1, readTurn: 0, failed: false, manualUnread: false })
+  const table = {
+    entries: () => [],
+    get: (id: string) => id === 'bad-delete' ? { completedTurn: 1, failed: false, manual: false, updatedAt: 1 } : undefined,
+    async delete(id: string) {
+      writes.push(id)
+      throw new Error('synthetic delete failure')
+    },
+    async put(id: string) {
+      writes.push(id)
+      if (id.startsWith('bad')) throw new Error('synthetic write failure')
+    },
+  }
+  const ctx: any = {
+    storageDomain: { open: async () => ({ table: () => table, close: async () => {} }) },
+    sessions: { get: () => undefined }, settings: { configure() {} }, on() {},
+    effect(install: () => () => Promise<void>) { cleanups.push(install()) },
+    inject(keys: string[], install: (scope: any) => void) {
+      if (keys.includes('sessionStatus')) install(ctx)
+    },
+    sessionStatus: {
+      async *follow() {
+        yield { type: 'baseline', items: [unread('bad-base'), unread('good-base')] }
+        yield { type: 'changed', state: { ...unread('bad-delete'), readTurn: 1 } }
+        yield { type: 'changed', state: unread('bad-frame') }
+        yield { type: 'changed', state: unread('good-frame') }
+      },
+    },
+  }
+  await apply(ctx, Config({}))
+  await new Promise<void>(resolve => setImmediate(resolve))
+  for (const close of cleanups.reverse()) await close()
+  assert.deepEqual(writes, ['bad-base', 'good-base', 'bad-delete', 'bad-frame', 'good-frame'])
+  assert.equal(warning.mock.callCount(), 3)
 })
