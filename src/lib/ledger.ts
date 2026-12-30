@@ -335,7 +335,7 @@ export function createUnreadLedger(options: LedgerOptions) {
     })
   }
 
-  function onGuardRequest(request: GuardRequest): Promise<void> {
+  function onGuardRequest(request: GuardRequest): Promise<'unavailable' | undefined> {
     return enqueue(async () => {
       const config = options.getConfig()
       const { sessionId, clientId } = request
@@ -410,12 +410,13 @@ export function createUnreadLedger(options: LedgerOptions) {
           const throughTurn = Math.max(live?.completedTurn ?? 0, saved?.completedTurn ?? 0, pending ?? 0)
           // Even a bounded native read drops manualUnread, so skip stale receipts entirely.
           if (request.throughTurn < throughTurn) return
+          const outcome = await markStatus(sessionId, { type: 'read', throughTurn })
+          if (outcome === 'unavailable') return outcome
           manualViewers.delete(sessionId)
           pendingNativeClears.delete(sessionId)
           recentClears.delete(sessionId)
           guardPromoted.delete(sessionId)
           await deleteRecord(sessionId)
-          await markStatus(sessionId, { type: 'read', throughTurn })
           return
         }
       }

@@ -24,6 +24,7 @@ test('host plugin restores persisted unread, handles guard routes, and cleans up
   let settingsAuto: boolean | undefined
   let domainClosed = false
   let streamAborted = false
+  let failure: 'unavailable' | 'not-found' | undefined
 
   const ctx: any = {
     fiber: { id: 'dsh-session-unread' },
@@ -53,6 +54,7 @@ test('host plugin restores persisted unread, handles guard routes, and cleans up
     },
     sessionStatus: {
       async mark(id: string, action: any) {
+        if (failure) throw Object.assign(new Error(failure), { code: `session-status/${failure}` })
         marks.push({ id, action })
       },
       async *follow(signal: AbortSignal) {
@@ -119,15 +121,25 @@ test('host plugin restores persisted unread, handles guard routes, and cleans up
   }))
   assert.equal(badBody.status, 400)
 
-  // Valid clear removes persisted unread and marks read.
-  const clearRes = await routeHandler!(new Request(`http://localhost${GUARD_ENDPOINT}`, {
+  const clear = (throughTurn = 2) => routeHandler!(new Request(`http://localhost${GUARD_ENDPOINT}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'clear', sessionId: 'sess-persisted', clientId: 'tab-1', throughTurn: 2 }),
+    body: JSON.stringify({ action: 'clear', sessionId: 'sess-persisted', clientId: 'tab-1', throughTurn }),
   }))
+  failure = 'unavailable'
+  assert.equal((await clear(1)).status, 200, 'a stale receipt does not need retry even if the service is down')
+  assert.equal((await clear()).status, 503)
+  assert.ok(stored.has('sess-persisted'), 'failed native mark must keep the reminder for retry')
+  failure = undefined
+  const clearRes = await clear()
   assert.equal(clearRes.status, 200)
   assert.equal(stored.has('sess-persisted'), false)
   assert.deepEqual(marks.at(-1), { id: 'sess-persisted', action: { type: 'read', throughTurn: 2 } })
+
+  stored.set('sess-persisted', { completedTurn: 3, failed: false, manual: false, updatedAt: 200 })
+  failure = 'not-found'
+  assert.equal((await clear(3)).status, 200, 'a deleted session does not need retry')
+  assert.ok(!stored.has('sess-persisted'))
 
   // Unload cleans up every resource cleanly.
   for (const dispose of disposers.reverse()) await dispose()

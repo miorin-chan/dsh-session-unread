@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import {
   assertEightLocaleParity,
   createObservableSource,
@@ -270,7 +271,7 @@ test('switching sessions and hiding the page notify the guard, disabling the plu
   assert.equal(calls.length, 4)
 })
 
-test('auto-read after a late entry re-mark waits for each observed completion and reports its turn', t => {
+function observeSession(t: TestContext, clear = (_options: RequestInit) => Promise.resolve(Response.json({ ok: true }))) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 })
 
   class FakeElement {
@@ -357,10 +358,11 @@ test('auto-read after a late entry re-mark waits for each observed completion an
   t.mock.method(globalThis, 'fetch', async (_path: string, options: RequestInit) => {
     const body = JSON.parse(String(options.body)) as typeof calls[number]
     calls.push(body)
+    if (body.action === 'clear') return clear(options)
     return Response.json({ ok: true })
   })
 
-  const { ctx, sessions, sessionsList, sessionStatus, panelInfo } = fakeContext()
+  const { ctx, form, sessions, sessionsList, sessionStatus, panelInfo } = fakeContext()
   const ended = (turn: number) => ({ event: { type: 'turn/end', data: { turn } } })
   const binding = {
     sessionId: 's1',
@@ -398,6 +400,15 @@ test('auto-read after a late entry re-mark waits for each observed completion an
     if (originalResizeObserver === undefined) Reflect.deleteProperty(globalThis, 'ResizeObserver')
   })
 
+  const receipts = () => calls.filter(call => call.action === 'clear').map(call => {
+    assert.equal(call.sessionId, 's1')
+    return call.throughTurn
+  })
+  return { ctx, form, sessions, sessionsList, sessionStatus, panelInfo, binding, ended, setUnread, runFrame, scroller, receipts }
+}
+
+test('auto-read after a late entry re-mark waits for each observed completion and reports its turn', t => {
+  const { sessions, sessionsList, binding, ended, setUnread, runFrame, receipts } = observeSession(t)
   // The client disarms its entry-clear guard, then a late native acknowledge reaches the Host
   // and the Host restores the reminder, producing a read -> unread transition during the visit.
   t.mock.timers.tick(700)
@@ -407,9 +418,6 @@ test('auto-read after a late entry re-mark waits for each observed completion an
   runFrame()
 
   t.mock.timers.tick(4000)
-  assert.ok(calls.some(call => call.action === 'clear' && call.sessionId === 's1'),
-    'conditions met after the entry-guard re-mark must still clear the unread state')
-  const receipts = () => calls.filter(call => call.action === 'clear').map(call => call.throughTurn)
   assert.deepEqual(receipts(), [0])
   binding.eventSource.set({ entries: [ended(1)] })
   runFrame()
@@ -430,3 +438,121 @@ test('auto-read after a late entry re-mark waits for each observed completion an
   t.mock.timers.tick(1100)
   assert.deepEqual(receipts(), [0, 2, 3])
 })
+
+test('network and HTTP failures back off without overlapping or replaying a successful clear', async t => {
+  const pending = Promise.withResolvers<Response>()
+  let attempts = 0
+  const { binding, ended, receipts, panelInfo } = observeSession(t, async () => {
+    if (++attempts === 1) throw new TypeError('offline')
+    if (attempts === 2) return new Response(null, { status: 503 })
+    return pending.promise
+  })
+  binding.eventSource.set({ entries: [ended(4)] })
+  t.mock.timers.tick(1100)
+  await setImmediate()
+  panelInfo.set({ activePanelId: null })
+  t.mock.timers.tick(999)
+  assert.deepEqual(receipts(), [4])
+  t.mock.timers.tick(1)
+  await setImmediate()
+  assert.deepEqual(receipts(), [4, 4])
+  t.mock.timers.tick(1999)
+  assert.deepEqual(receipts(), [4, 4])
+  t.mock.timers.tick(1)
+  panelInfo.set({ activePanelId: null })
+  t.mock.timers.tick(60_000)
+  assert.deepEqual(receipts(), [4, 4, 4])
+  pending.resolve(Response.json({ ok: true }))
+  await setImmediate()
+  panelInfo.set({ activePanelId: null })
+  t.mock.timers.tick(60_000)
+  assert.deepEqual(receipts(), [4, 4, 4])
+})
+
+test('a retry rechecks scroll position, continuous dwell and reading readiness', async t => {
+  const { scroller, receipts, sessionStatus } = observeSession(t, async () => new Response(null, { status: 429 }))
+  t.mock.timers.tick(1100)
+  await setImmediate()
+  scroller.scrollTop = 0
+  t.mock.timers.tick(1000)
+  assert.deepEqual(receipts(), [0])
+  let focused = false
+  t.mock.method(document, 'hasFocus', () => focused)
+  window.dispatchEvent(new Event('blur'))
+  scroller.scrollTop = 400
+  for (const onScroll of scroller.listeners.get('scroll') ?? []) onScroll()
+  t.mock.timers.tick(1200)
+  focused = true
+  window.dispatchEvent(new Event('focus'))
+  t.mock.timers.tick(900)
+  assert.deepEqual(receipts(), [0])
+  sessionStatus.readingReady.set(false)
+  t.mock.timers.tick(1200)
+  assert.deepEqual(receipts(), [0])
+  sessionStatus.readingReady.set(true)
+  t.mock.timers.tick(1100)
+  assert.deepEqual(receipts(), [0, 0])
+})
+
+test('bottom-only retry cannot use the previous layout to clear a new turn', async t => {
+  const { form, binding, ended, receipts, runFrame, scroller } = observeSession(t, async () => {
+    return new Response(null, { status: 503 })
+  })
+  await form.set('requireDwell', false)
+  await setImmediate()
+  assert.deepEqual(receipts(), [0])
+  binding.eventSource.set({ entries: [ended(1)] })
+  scroller.scrollHeight += 500
+  runFrame()
+  runFrame()
+  t.mock.timers.tick(2000)
+  assert.deepEqual(receipts(), [0])
+  scroller.scrollTop += 500
+  for (const onScroll of scroller.listeners.get('scroll') ?? []) onScroll()
+  assert.deepEqual(receipts(), [0, 1])
+})
+
+test('a new completion retires a pending request and a permanent HTTP error stops retries', async t => {
+  const first = Promise.withResolvers<Response>()
+  const signals: Array<AbortSignal | null | undefined> = []
+  const { binding, ended, receipts } = observeSession(t, async options => {
+    signals.push(options.signal)
+    return signals.length === 1 ? first.promise : new Response(null, { status: 403 })
+  })
+  t.mock.timers.tick(1100)
+  binding.eventSource.set({ entries: [ended(1)] })
+  assert.ok(signals[0]?.aborted)
+  first.reject(new TypeError('late failure'))
+  await setImmediate()
+  t.mock.timers.tick(900)
+  assert.deepEqual(receipts(), [0])
+  t.mock.timers.tick(200)
+  await setImmediate()
+  t.mock.timers.tick(60_000)
+  assert.deepEqual(receipts(), [0, 1])
+})
+
+for (const stop of ['switch', 'dispose', 'pagehide', 'read']) {
+  test(`cancel a scheduled retry on ${stop}`, async t => {
+    const { ctx, sessionsList, setUnread, runFrame, receipts } = observeSession(t, async () => new Response(null, { status: 503 }))
+    t.mock.timers.tick(1100)
+    await setImmediate()
+    const cancel = t.mock.method(window, 'clearTimeout')
+    if (stop === 'switch') sessionsList.set({ phase: 'ready', ids: [], byId: {} })
+    if (stop === 'dispose') ctx.disposeSync()
+    if (stop === 'pagehide') window.dispatchEvent(new Event('pagehide'))
+    if (stop === 'read') setUnread(false)
+    assert.equal(cancel.mock.callCount(), 1)
+    t.mock.timers.tick(60_000)
+    assert.deepEqual(receipts(), [0])
+    if (stop === 'pagehide') {
+      window.dispatchEvent(new Event('pageshow'))
+      runFrame()
+      runFrame()
+      t.mock.timers.tick(900)
+      assert.deepEqual(receipts(), [0])
+      t.mock.timers.tick(200)
+      assert.deepEqual(receipts(), [0, 0])
+    }
+  })
+}

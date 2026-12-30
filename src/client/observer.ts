@@ -21,6 +21,14 @@ import {
 import { ReadConditionTracker, isBottomReached, type ScrollGeometry } from '../lib/read-tracker.js'
 
 const DISARM_SETTLE_MS = 600
+const INITIAL_RETRY_MS = 1000
+const MAX_RETRY_MS = 30_000
+
+type ClearState =
+  | { kind: 'ready'; retryMs: number }
+  | { kind: 'sending'; controller: AbortController }
+  | { kind: 'waiting'; timer: number }
+  | { kind: 'settled' }
 
 function createClientId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -93,11 +101,12 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
   const knownUnread = new Set<string>()
 
   let disposed = false
+  let pageHidden = false
   let selectedId: SessionId | undefined
   let binding: SessionBinding | undefined
   let releaseBinding = (): void => {}
   let observedMaxTurn = 0
-  let clearingInFlight = false
+  let clear: ClearState = { kind: 'ready', retryMs: INITIAL_RETRY_MS }
   let layoutSettled = false
   let settleFrames: number[] = []
   let dwellTimer: number | undefined
@@ -113,13 +122,44 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     return normalizeConfig(form.getSnapshot().value)
   }
 
-  function postGuard(request: GuardRequest, keepalive = false): void {
+  function postGuard(request: Exclude<GuardRequest, { action: 'clear' }>, keepalive = false): void {
     if (disposed) return
     void fetchBridge(GUARD_ENDPOINT, {
       method: 'POST',
       json: request,
       keepalive,
     }).catch(() => {})
+  }
+
+  function resetClear(): void {
+    if (clear.kind === 'waiting') window.clearTimeout(clear.timer)
+    if (clear.kind === 'sending') clear.controller.abort()
+    clear = { kind: 'ready', retryMs: INITIAL_RETRY_MS }
+  }
+
+  async function sendClear(sessionId: SessionId, throughTurn: number, retryMs: number): Promise<void> {
+    const controller = new AbortController()
+    clear = { kind: 'sending', controller }
+    const request: GuardRequest = { action: 'clear', sessionId, clientId, throughTurn }
+    const response = await fetchBridge(GUARD_ENDPOINT, { json: request, signal: controller.signal })
+      .catch(() => undefined)
+    if (controller.signal.aborted) return
+
+    // The Host also acknowledges stale receipts and protected manual marks.
+    const status = response?.status
+    const retryable = status === undefined || status === 408 || status === 429 || status >= 500
+    if (!retryable) {
+      clear = { kind: 'settled' }
+      detachDomWatchers()
+      return
+    }
+
+    // Keep observing focus and scroll during backoff. Only a fresh evaluation can send again.
+    const timer = window.setTimeout(() => {
+      clear = { kind: 'ready', retryMs: Math.min(MAX_RETRY_MS, retryMs * 2) }
+      evaluateNow()
+    }, retryMs)
+    clear = { kind: 'waiting', timer }
   }
 
   function clearDwellTimer(): void {
@@ -265,35 +305,30 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
 
     const config = currentConfig()
     const unread = isSessionUnread(selectedId)
-    const needsTracking = unread
-      && hasViewingReadCondition(config)
-
-    if (!needsTracking) {
+    if (!unread || !hasViewingReadCondition(config)) {
+      resetClear()
       detachDomWatchers()
       tracker.update({ viewing: false, atBottom: false, now: Date.now() })
       return
     }
+    if (clear.kind === 'settled') return
 
     ensureMutationObserver(true)
     const attached = ensureDomAttached()
     const inConversation = ctx.layout.panelInfo.getSnapshot().activePanelId === null
     const open = binding?.session.getSnapshot().openState === 'open'
-    const viewing = isWindowFocusedAndVisible() && inConversation && open && attached && layoutSettled
+    const ready = ctx.uiSession.sessionStatus.readingReady.getSnapshot()
+    const viewing = ready && isWindowFocusedAndVisible() && inConversation && open && attached && layoutSettled
     const atBottom = viewing && config.requireBottom && attachedScroller !== null
       && isBottomReached(readScrollGeometry(attachedScroller))
     const now = Date.now()
 
     tracker.update({ viewing, atBottom, now })
+    if (clear.kind !== 'ready') return
     const result = tracker.evaluate(config, now)
 
     if (result.satisfied) {
-      if (clearingInFlight) return
-      const target = selectedId
-      clearingInFlight = true
-      disarmArmed = false
-      clearDisarmTimer()
-      detachDomWatchers()
-      postGuard({ action: 'clear', sessionId: target, clientId, throughTurn: observedMaxTurn })
+      void sendClear(selectedId, observedMaxTurn, clear.retryMs)
       return
     }
 
@@ -312,33 +347,30 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
       if (status.completionUnread) knownUnread.add(id)
     }
 
-    if (selectedId === undefined) {
-      clearingInFlight = false
-      return
-    }
-
-    if (!knownUnread.has(selectedId)) {
-      clearingInFlight = false
-    }
+    if (selectedId === undefined) return
     maybeScheduleDisarm()
     evaluateNow()
+  }
+
+  function resetForCompletion(sessionId: SessionId, turn: number): void {
+    observedMaxTurn = turn
+    resetClear()
+    tracker.resetDwell(Date.now())
+    // With no dwell, the previous turn can still be at the bottom until the next render.
+    if (attachedScroller !== null && !currentConfig().requireDwell) scheduleLayoutSettle(sessionId)
   }
 
   function onBindingEvents(): void {
     if (selectedId === undefined || binding === undefined) return
     const nextMaxTurn = latestEndedTurn(binding)
-    if (nextMaxTurn > observedMaxTurn) {
-      observedMaxTurn = nextMaxTurn
-      clearingInFlight = false
-      tracker.resetDwell(Date.now())
-    }
+    if (nextMaxTurn > observedMaxTurn) resetForCompletion(selectedId, nextMaxTurn)
     maybeScheduleDisarm()
     evaluateNow()
   }
 
   function onSessionsListChanged(): void {
     const list = ctx.sessions.list.getSnapshot()
-    const nextId = (Object.values(list.byId) as readonly SessionSummary[])
+    const nextId = pageHidden ? undefined : (Object.values(list.byId) as readonly SessionSummary[])
       .find(row => (row.retainedBy.mainView ?? 0) > 0)?.id
     const nextBinding = nextId === undefined ? undefined : ctx.sessions.binding(nextId)
 
@@ -350,11 +382,11 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
       clearDwellTimer()
       clearDisarmTimer()
       disarmArmed = false
-      clearingInFlight = false
+      resetClear()
       tracker.resetSession()
 
       if (previousId !== undefined) {
-        postGuard({ action: 'leave', sessionId: previousId, clientId })
+        postGuard({ action: 'leave', sessionId: previousId, clientId }, pageHidden)
       }
 
       selectedId = nextId
@@ -397,11 +429,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
       releaseBinding()
       binding = nextBinding
       const nextMaxTurn = latestEndedTurn(nextBinding)
-      if (nextMaxTurn !== observedMaxTurn) {
-        observedMaxTurn = nextMaxTurn
-        clearingInFlight = false
-        tracker.resetSession()
-      }
+      if (nextId !== undefined && nextMaxTurn !== observedMaxTurn) resetForCompletion(nextId, nextMaxTurn)
       if (nextBinding !== undefined) {
         const unsubSession = nextBinding.session.subscribe(() => {
           maybeScheduleDisarm()
@@ -426,9 +454,13 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
   }
 
   const onPageHide = (): void => {
-    if (selectedId !== undefined) {
-      postGuard({ action: 'leave', sessionId: selectedId, clientId }, true)
-    }
+    pageHidden = true
+    onSessionsListChanged()
+  }
+
+  const onPageShow = (): void => {
+    pageHidden = false
+    onSessionsListChanged()
   }
 
   // Seed initial unread snapshot before observing selection.
@@ -449,6 +481,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
   window.addEventListener('focus', onVisibilityOrFocus)
   window.addEventListener('blur', onVisibilityOrFocus)
   window.addEventListener('pagehide', onPageHide)
+  window.addEventListener('pageshow', onPageShow)
 
   onSessionsListChanged()
 
@@ -462,6 +495,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     unsubLayout()
     unsubForm()
     releaseBinding()
+    resetClear()
     detachDomWatchers()
     clearDwellTimer()
     clearDisarmTimer()
@@ -469,5 +503,6 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     window.removeEventListener('focus', onVisibilityOrFocus)
     window.removeEventListener('blur', onVisibilityOrFocus)
     window.removeEventListener('pagehide', onPageHide)
+    window.removeEventListener('pageshow', onPageShow)
   }
 }
