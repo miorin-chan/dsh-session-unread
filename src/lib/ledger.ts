@@ -75,6 +75,8 @@ export function createUnreadLedger(options: LedgerOptions) {
   const report = options.onError ?? (() => {})
 
   const latest = new Map<string, ReadStateSnapshot>()
+  // turn/end can precede the corresponding status frame, even with persistence disabled.
+  const pendingTurns = new Map<string, number>()
   const activeClients = new Map<string, Set<string>>()
   const pendingNativeClears = new Map<string, Set<string>>()
   const recentClears = new Map<string, RecentClear>()
@@ -172,6 +174,7 @@ export function createUnreadLedger(options: LedgerOptions) {
     return enqueue(async () => {
       latest.clear()
       for (const item of items) {
+        if (item.completedTurn >= (pendingTurns.get(item.sessionId) ?? 0)) pendingTurns.delete(item.sessionId)
         latest.set(item.sessionId, item)
       }
       const config = options.getConfig()
@@ -212,6 +215,9 @@ export function createUnreadLedger(options: LedgerOptions) {
   function onStatusChanged(state: ReadStateSnapshot): Promise<void> {
     return enqueue(async () => {
       const previous = latest.get(state.sessionId)
+      const pending = pendingTurns.get(state.sessionId)
+      if (state.completedTurn < Math.max(previous?.completedTurn ?? 0, pending ?? 0)) return
+      pendingTurns.delete(state.sessionId)
       latest.set(state.sessionId, state)
       if (isSubagent(state.sessionId)) return
 
@@ -224,15 +230,14 @@ export function createUnreadLedger(options: LedgerOptions) {
         recentClears.delete(state.sessionId)
         const existing = options.store.get(state.sessionId)
         const promoted = guardPromoted.has(state.sessionId)
-        const newCompletion = previous !== undefined
-          && state.completedTurn > previous.completedTurn
+        const newCompletion = state.completedTurn > (previous?.completedTurn ?? 0)
         const manual = existing !== undefined
           ? existing.manual || (state.manualUnread && !promoted && !wasUnread)
           : state.manualUnread && !promoted
         // A read -> unread transition while a client is viewing this Session is usually
         // the user's explicit "Mark as unread". Guard restorations and new completions
         // are Host-produced and must remain eligible for automatic read clearing.
-        if (previous !== undefined
+        if (state.manualUnread
           && !wasUnread
           && !promoted
           && !newCompletion
@@ -287,6 +292,9 @@ export function createUnreadLedger(options: LedgerOptions) {
       return Promise.resolve()
     }
     return enqueue(async () => {
+      if (turn > (latest.get(sessionId)?.completedTurn ?? 0)) {
+        pendingTurns.set(sessionId, Math.max(turn, pendingTurns.get(sessionId) ?? 0))
+      }
       recentClears.delete(sessionId)
       manualViewers.delete(sessionId)
       const existing = options.store.get(sessionId)
@@ -395,14 +403,18 @@ export function createUnreadLedger(options: LedgerOptions) {
 
         case 'clear': {
           if (manualViewers.get(sessionId)?.has(clientId) === true) return
+          const live = latest.get(sessionId)
+          const saved = options.store.get(sessionId)
+          const pending = pendingTurns.get(sessionId)
+          if (live === undefined && saved === undefined && pending === undefined) return
+          const throughTurn = Math.max(live?.completedTurn ?? 0, saved?.completedTurn ?? 0, pending ?? 0)
+          // Even a bounded native read drops manualUnread, so skip stale receipts entirely.
+          if (request.throughTurn < throughTurn) return
           manualViewers.delete(sessionId)
           pendingNativeClears.delete(sessionId)
           recentClears.delete(sessionId)
           guardPromoted.delete(sessionId)
-          const live = latest.get(sessionId)
-          const saved = options.store.get(sessionId)
           await deleteRecord(sessionId)
-          const throughTurn = Math.max(live?.completedTurn ?? 0, saved?.completedTurn ?? 0)
           await markStatus(sessionId, { type: 'read', throughTurn })
           return
         }

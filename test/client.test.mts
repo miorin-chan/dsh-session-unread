@@ -270,7 +270,7 @@ test('switching sessions and hiding the page notify the guard, disabling the plu
   assert.equal(calls.length, 4)
 })
 
-test('a late entry-guard re-mark does not suppress auto-read for the rest of the visit', t => {
+test('auto-read after a late entry re-mark waits for each observed completion and reports its turn', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 })
 
   class FakeElement {
@@ -353,18 +353,19 @@ test('a late entry-guard re-mark does not suppress auto-read for the rest of the
   Reflect.deleteProperty(globalThis, 'MutationObserver')
   Reflect.deleteProperty(globalThis, 'ResizeObserver')
 
-  const calls: Array<{ action: string; sessionId: string }> = []
+  const calls: Array<{ action: string; sessionId: string; throughTurn?: number }> = []
   t.mock.method(globalThis, 'fetch', async (_path: string, options: RequestInit) => {
-    const body = JSON.parse(String(options.body)) as { action: string; sessionId: string }
+    const body = JSON.parse(String(options.body)) as typeof calls[number]
     calls.push(body)
     return Response.json({ ok: true })
   })
 
   const { ctx, sessions, sessionsList, sessionStatus, panelInfo } = fakeContext()
+  const ended = (turn: number) => ({ event: { type: 'turn/end', data: { turn } } })
   const binding = {
     sessionId: 's1',
     session: createObservableSource({ openState: 'open' }),
-    eventSource: createObservableSource({ entries: [] }),
+    eventSource: createObservableSource({ entries: [] as ReturnType<typeof ended>[] }),
   }
   sessions.binding = (id: string) => id === 's1' ? binding : undefined
   const setUnread = (unread: boolean) => {
@@ -408,4 +409,24 @@ test('a late entry-guard re-mark does not suppress auto-read for the rest of the
   t.mock.timers.tick(4000)
   assert.ok(calls.some(call => call.action === 'clear' && call.sessionId === 's1'),
     'conditions met after the entry-guard re-mark must still clear the unread state')
+  const receipts = () => calls.filter(call => call.action === 'clear').map(call => call.throughTurn)
+  assert.deepEqual(receipts(), [0])
+  binding.eventSource.set({ entries: [ended(1)] })
+  runFrame()
+  runFrame()
+  t.mock.timers.tick(800)
+  binding.eventSource.set({ entries: [ended(1), ended(2)] })
+  t.mock.timers.tick(400)
+  assert.deepEqual(receipts(), [0])
+  t.mock.timers.tick(700)
+  assert.deepEqual(receipts(), [0, 2])
+
+  // A reconnected binding may already contain the next completion before we subscribe.
+  const replacement = { ...binding, eventSource: createObservableSource({ entries: [ended(3)] }) }
+  sessions.binding = (id: string) => id === 's1' ? replacement : undefined
+  sessionsList.set({ ...sessionsList.getSnapshot() })
+  runFrame()
+  runFrame()
+  t.mock.timers.tick(1100)
+  assert.deepEqual(receipts(), [0, 2, 3])
 })

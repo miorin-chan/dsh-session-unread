@@ -123,7 +123,7 @@ test('host plugin restores persisted unread, handles guard routes, and cleans up
   const clearRes = await routeHandler!(new Request(`http://localhost${GUARD_ENDPOINT}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'clear', sessionId: 'sess-persisted', clientId: 'tab-1' }),
+    body: JSON.stringify({ action: 'clear', sessionId: 'sess-persisted', clientId: 'tab-1', throughTurn: 2 }),
   }))
   assert.equal(clearRes.status, 200)
   assert.equal(stored.has('sess-persisted'), false)

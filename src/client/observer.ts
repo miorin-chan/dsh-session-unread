@@ -293,7 +293,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
       disarmArmed = false
       clearDisarmTimer()
       detachDomWatchers()
-      postGuard({ action: 'clear', sessionId: target, clientId })
+      postGuard({ action: 'clear', sessionId: target, clientId, throughTurn: observedMaxTurn })
       return
     }
 
@@ -396,7 +396,12 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     if (nextBinding !== binding) {
       releaseBinding()
       binding = nextBinding
-      observedMaxTurn = latestEndedTurn(nextBinding)
+      const nextMaxTurn = latestEndedTurn(nextBinding)
+      if (nextMaxTurn !== observedMaxTurn) {
+        observedMaxTurn = nextMaxTurn
+        clearingInFlight = false
+        tracker.resetSession()
+      }
       if (nextBinding !== undefined) {
         const unsubSession = nextBinding.session.subscribe(() => {
           maybeScheduleDisarm()

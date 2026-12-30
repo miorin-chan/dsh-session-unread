@@ -119,11 +119,13 @@ test('parseGuardRequest validates all actions and rejects malformed payloads', (
     sessionId: 'sess-1',
     clientId: 'tab-1',
   })
-  assert.deepEqual(parseGuardRequest({ action: 'clear', sessionId: 'sess-1', clientId: 'tab-1' }), {
-    action: 'clear',
-    sessionId: 'sess-1',
-    clientId: 'tab-1',
-  })
+  const clear = { action: 'clear', sessionId: 'sess-1', clientId: 'tab-1' }
+  for (const throughTurn of [0, 3]) {
+    assert.deepEqual(parseGuardRequest({ ...clear, throughTurn }), { ...clear, throughTurn })
+  }
+  for (const throughTurn of [undefined, null, '1', -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(parseGuardRequest({ ...clear, throughTurn }), undefined)
+  }
 
   for (const bad of [
     null,

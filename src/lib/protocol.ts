@@ -109,7 +109,13 @@ export type GuardRequest =
   }
   | { readonly action: 'disarm'; readonly sessionId: string; readonly clientId: string }
   | { readonly action: 'leave'; readonly sessionId: string; readonly clientId: string }
-  | { readonly action: 'clear'; readonly sessionId: string; readonly clientId: string }
+  | {
+    readonly action: 'clear'
+    readonly sessionId: string
+    readonly clientId: string
+    /** Highest completion seen by this viewer, or zero before any turn/end. */
+    readonly throughTurn: number
+  }
 
 function isValidId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 256 && value === value.trim() && !value.includes('\0')
@@ -135,7 +141,9 @@ export function parseGuardRequest(value: unknown): GuardRequest | undefined {
     case 'leave':
       return { action: 'leave', sessionId: body.sessionId, clientId: body.clientId }
     case 'clear':
-      return { action: 'clear', sessionId: body.sessionId, clientId: body.clientId }
+      return typeof body.throughTurn === 'number' && Number.isSafeInteger(body.throughTurn) && body.throughTurn >= 0
+        ? { action: 'clear', sessionId: body.sessionId, clientId: body.clientId, throughTurn: body.throughTurn }
+        : undefined
     default:
       return undefined
   }

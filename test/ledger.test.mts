@@ -218,6 +218,72 @@ test('turn/end on actively viewed session immediately promotes to manualUnread s
   assert.deepEqual(h.marks, [])
 })
 
+for (const delayed of [false, true]) {
+  test(`turn 1 receipt arriving ${delayed ? 'after' : 'before'} turn 2 leaves turn 2 unread`, async () => {
+    const h = createHarness()
+    const client = { sessionId: 's1', clientId: 'tab-1' }
+    const first = { sessionId: 's1', completedTurn: 1, failed: false, readTurn: 0, manualUnread: false }
+    await h.ledger.onStatusChanged(first)
+    await h.ledger.onGuardRequest({ ...client, action: 'enter', wasUnread: true, wasManualUnread: false })
+    const receipt = { ...client, action: 'clear', throughTurn: 1 } as const
+    h.marks.length = 0
+    if (!delayed) {
+      await h.ledger.onGuardRequest(receipt)
+      assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 1 } }])
+      assert.equal(h.data.size, 0)
+    }
+    await h.ledger.onTurnEnd('s1', 2, true, false)
+    if (delayed) {
+      await h.ledger.onGuardRequest(receipt)
+    } else {
+      // The status stream can echo the first read after the next turn/end event.
+      await h.ledger.onStatusChanged({ ...first, readTurn: 1 })
+    }
+    assert.deepEqual(h.data.get('s1'), { completedTurn: 2, failed: true, manual: false, updatedAt: 10_000 })
+    assert.deepEqual(h.marks.at(-1), { sessionId: 's1', action: { type: 'unread' } })
+    await h.ledger.onStatusChanged({ ...first, completedTurn: 2, failed: true, manualUnread: true })
+    await h.ledger.onGuardRequest({ ...receipt, throughTurn: 2 })
+    assert.deepEqual(h.marks.at(-1), { sessionId: 's1', action: { type: 'read', throughTurn: 2 } })
+    assert.equal(h.data.size, 0)
+  })
+}
+
+test('without persistence, both turn/end and the status stream bound late receipts', async () => {
+  const h = createHarness({}, { persistUnread: false })
+  const receipt = { action: 'clear', sessionId: 's1', clientId: 'tab-1', throughTurn: 1 } as const
+  await h.ledger.onBaseline([{ sessionId: 's1', completedTurn: 1, failed: false, readTurn: 0, manualUnread: false }])
+  await h.ledger.onTurnEnd('s1', 2, false, false)
+  await h.ledger.onGuardRequest(receipt)
+  await h.ledger.onStatusChanged({ sessionId: 's1', completedTurn: 2, failed: false, readTurn: 1, manualUnread: true })
+  await h.ledger.onGuardRequest(receipt)
+  assert.deepEqual(h.marks, [])
+  await h.ledger.onGuardRequest({ ...receipt, throughTurn: 2 })
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 2 } }])
+})
+
+test('a receipt without an observed completion can clear only a turn-zero reminder', async () => {
+  const h = createHarness({
+    restored: { completedTurn: 3, failed: false, manual: false, updatedAt: 100 },
+  })
+  await h.ledger.onBaseline([{ sessionId: 'manual', completedTurn: 0, failed: false, readTurn: 0, manualUnread: true }])
+  h.marks.length = 0
+  const receipt = { action: 'clear', clientId: 'tab-1', throughTurn: 0 } as const
+  await h.ledger.onGuardRequest({ ...receipt, sessionId: 'restored' })
+  await h.ledger.onGuardRequest({ ...receipt, sessionId: 'manual' })
+  assert.deepEqual(h.marks, [{ sessionId: 'manual', action: { type: 'read', throughTurn: 0 } }])
+  assert.deepEqual([...h.data.keys()], ['restored'])
+})
+
+test('a first manual mark on a cold session survives automatic clearing during the current visit', async () => {
+  const h = createHarness()
+  const client = { sessionId: 'cold', clientId: 'tab-1' }
+  await h.ledger.onGuardRequest({ ...client, action: 'enter', wasUnread: false, wasManualUnread: false })
+  await h.ledger.onStatusChanged({ sessionId: 'cold', completedTurn: 0, failed: false, readTurn: 0, manualUnread: true })
+  await h.ledger.onGuardRequest({ ...client, action: 'clear', throughTurn: 0 })
+  assert.deepEqual(h.marks, [])
+  assert.equal(h.data.has('cold'), true)
+})
+
 test('manual unread while viewing is held until leaving, replying, or a new turn ends', async () => {
   const h = createHarness()
   await h.ledger.onStatusChanged({
@@ -244,7 +310,7 @@ test('manual unread while viewing is held until leaving, replying, or a new turn
     manualUnread: true,
   })
   h.marks.length = 0
-  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1' })
+  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1', throughTurn: 2 })
   assert.deepEqual(h.marks, [], 'automatic clear must not consume a manual unread mark')
   assert.equal(h.data.has('s1'), true)
 
@@ -257,7 +323,7 @@ test('manual unread while viewing is held until leaving, replying, or a new turn
     wasUnread: true,
     wasManualUnread: true,
   })
-  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1' })
+  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1', throughTurn: 2 })
   assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 2 } }])
   assert.equal(h.data.has('s1'), false)
 })
@@ -296,7 +362,7 @@ test('host-produced guard re-mark after read is not treated as a manual viewer m
   })
 
   h.marks.length = 0
-  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1' })
+  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1', throughTurn: 3 })
   assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 3 } }])
   assert.equal(h.data.has('s1'), false)
 })
@@ -312,7 +378,7 @@ test('clear request and user reply honor clearOnReply and disarm pending guards'
   ])
   h.marks.length = 0
 
-  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1' })
+  await h.ledger.onGuardRequest({ action: 'clear', sessionId: 's1', clientId: 'tab-1', throughTurn: 5 })
   assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 5 } }])
   assert.equal(h.data.has('s1'), false)
 
