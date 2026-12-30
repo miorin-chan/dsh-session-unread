@@ -97,7 +97,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
   let binding: SessionBinding | undefined
   let releaseBinding = (): void => {}
   let observedMaxTurn = 0
-  let clearingInFlight = false
+  let pendingClear: GuardRequest | undefined
   let layoutSettled = false
   let settleFrames: number[] = []
   let dwellTimer: number | undefined
@@ -115,11 +115,18 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
 
   function postGuard(request: GuardRequest, keepalive = false): void {
     if (disposed) return
+    const failed = (): void => {
+      // Retry on the next viewing event, never in a loop or for a superseded visit.
+      if (pendingClear === request) pendingClear = undefined
+    }
     void fetchBridge(GUARD_ENDPOINT, {
       method: 'POST',
       json: request,
       keepalive,
-    }).catch(() => {})
+    }).then(response => {
+      if (!response.ok) failed()
+      else if (!disposed && pendingClear === request) detachDomWatchers()
+    }, failed)
   }
 
   function clearDwellTimer(): void {
@@ -287,13 +294,11 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     const result = tracker.evaluate(config, now)
 
     if (result.satisfied) {
-      if (clearingInFlight) return
-      const target = selectedId
-      clearingInFlight = true
+      if (pendingClear !== undefined) return
       disarmArmed = false
       clearDisarmTimer()
-      detachDomWatchers()
-      postGuard({ action: 'clear', sessionId: target, clientId })
+      pendingClear = { action: 'clear', sessionId: selectedId, clientId, throughTurn: observedMaxTurn }
+      postGuard(pendingClear)
       return
     }
 
@@ -313,12 +318,12 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     }
 
     if (selectedId === undefined) {
-      clearingInFlight = false
+      pendingClear = undefined
       return
     }
 
     if (!knownUnread.has(selectedId)) {
-      clearingInFlight = false
+      pendingClear = undefined
     }
     maybeScheduleDisarm()
     evaluateNow()
@@ -329,7 +334,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
     const nextMaxTurn = latestEndedTurn(binding)
     if (nextMaxTurn > observedMaxTurn) {
       observedMaxTurn = nextMaxTurn
-      clearingInFlight = false
+      pendingClear = undefined
       tracker.resetDwell(Date.now())
     }
     maybeScheduleDisarm()
@@ -350,7 +355,7 @@ export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>
       clearDwellTimer()
       clearDisarmTimer()
       disarmArmed = false
-      clearingInFlight = false
+      pendingClear = undefined
       tracker.resetSession()
 
       if (previousId !== undefined) {

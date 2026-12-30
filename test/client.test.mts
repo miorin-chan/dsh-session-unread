@@ -270,7 +270,7 @@ test('switching sessions and hiding the page notify the guard, disabling the plu
   assert.equal(calls.length, 4)
 })
 
-test('a late entry-guard re-mark does not suppress auto-read for the rest of the visit', t => {
+test('a late entry-guard re-mark does not suppress auto-read for the rest of the visit', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 })
 
   class FakeElement {
@@ -353,10 +353,16 @@ test('a late entry-guard re-mark does not suppress auto-read for the rest of the
   Reflect.deleteProperty(globalThis, 'MutationObserver')
   Reflect.deleteProperty(globalThis, 'ResizeObserver')
 
-  const calls: Array<{ action: string; sessionId: string }> = []
+  let attempts = 0
+  const calls: Array<{ action: string; sessionId: string; throughTurn?: number }> = []
   t.mock.method(globalThis, 'fetch', async (_path: string, options: RequestInit) => {
     const body = JSON.parse(String(options.body)) as { action: string; sessionId: string }
     calls.push(body)
+    if (body.action === 'clear') {
+      attempts += 1
+      if (attempts === 1) return new Response(null, { status: 503 })
+      if (attempts === 2) throw new Error('network unavailable')
+    }
     return Response.json({ ok: true })
   })
 
@@ -364,7 +370,7 @@ test('a late entry-guard re-mark does not suppress auto-read for the rest of the
   const binding = {
     sessionId: 's1',
     session: createObservableSource({ openState: 'open' }),
-    eventSource: createObservableSource({ entries: [] }),
+    eventSource: createObservableSource({ entries: [{ event: { type: 'turn/end', data: { turn: 7 } } }] }),
   }
   sessions.binding = (id: string) => id === 's1' ? binding : undefined
   const setUnread = (unread: boolean) => {
@@ -406,6 +412,21 @@ test('a late entry-guard re-mark does not suppress auto-read for the rest of the
   runFrame()
 
   t.mock.timers.tick(4000)
-  assert.ok(calls.some(call => call.action === 'clear' && call.sessionId === 's1'),
+  assert.equal(calls.filter(call => call.action === 'clear').length, 1,
     'conditions met after the entry-guard re-mark must still clear the unread state')
+
+  // A failed request must not latch the guard for the rest of this visit.
+  for (const expected of [2, 3]) {
+    await new Promise<void>(resolve => setImmediate(resolve))
+    fakeWindow.dispatchEvent(new Event('focus'))
+    runFrame()
+    runFrame()
+    t.mock.timers.tick(4000)
+    assert.equal(calls.filter(call => call.action === 'clear').length, expected)
+  }
+  await new Promise<void>(resolve => setImmediate(resolve))
+  fakeWindow.dispatchEvent(new Event('focus'))
+  t.mock.timers.tick(4000)
+  assert.equal(calls.filter(call => call.action === 'clear').length, 3, 'do not retry a successful clear')
+  assert.equal(calls.find(call => call.action === 'clear')?.throughTurn, 7)
 })

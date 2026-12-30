@@ -137,3 +137,13 @@ test('parseGuardRequest validates all actions and rejects malformed payloads', (
     assert.equal(parseGuardRequest(bad), undefined)
   }
 })
+
+test('clear turn bounds accept zero and reject malformed values without dropping the bound', () => {
+  const clear = { action: 'clear', sessionId: 's', clientId: 'tab' }
+  for (const throughTurn of [0, 1, Number.MAX_SAFE_INTEGER]) {
+    assert.deepEqual(parseGuardRequest({ ...clear, throughTurn }), { ...clear, throughTurn })
+  }
+  for (const throughTurn of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '1', null, true]) {
+    assert.equal(parseGuardRequest({ ...clear, throughTurn }), undefined)
+  }
+})

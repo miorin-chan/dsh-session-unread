@@ -182,7 +182,8 @@ export async function apply(ctx: Context, config: ReturnType<typeof Config> = Co
         if (parsed === undefined) {
           return jsonResponse({ error: 'invalid-guard-request' }, 400)
         }
-        await ledger.onGuardRequest(parsed)
+        const result = await ledger.onGuardRequest(parsed)
+        if (result === 'unavailable') return jsonResponse({ error: 'session-status-unavailable' }, 503)
         return jsonResponse({ ok: true })
       },
     })
