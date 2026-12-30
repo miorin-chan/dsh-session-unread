@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type { SessionReadAction, SessionReadFrame, SessionStatusService } from '@deepseek-ai/dsh-client-ui-session-status'
-import type { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 // @deepseek-ai/schemastery 3.20.1, src/index.ts (object, boolean, union, const, number), MIT.
@@ -24,7 +24,9 @@ import {
   type UnreadConfig,
 } from '../lib/protocol.js'
 
-export const inject = ['storageDomain', 'sessions'] as const
+export const inject = ['storageDomain', 'sessions'] satisfies (keyof Context)[]
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'fiber' | 'inject' | 'on'>
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }
 
@@ -52,7 +54,7 @@ function sourceKind(source: unknown): string | undefined {
   return typeof source.kind === 'string' ? source.kind : undefined
 }
 
-export async function apply(ctx: Context, config: ReturnType<typeof Config> = Config({})): Promise<void> {
+export async function apply(ctx: PluginContext, config: ReturnType<typeof Config> = Config({})): Promise<void> {
   const domain = await ctx.storageDomain.open({
     name: DOMAIN_NAME,
     version: 1,
@@ -91,8 +93,7 @@ export async function apply(ctx: Context, config: ReturnType<typeof Config> = Co
     }
   }
 
-  // The same Cordis key has distinct Host and Client declarations in this bundle.
-  const hostSessions = ctx.sessions as unknown as Pick<SessionStore, 'get'>
+  const hostSessions = ctx.sessions
   const ledger = createUnreadLedger({
     store,
     status: () => (activeStatus === undefined ? undefined : statusSink),
@@ -128,7 +129,7 @@ export async function apply(ctx: Context, config: ReturnType<typeof Config> = Co
     }
   }, { global: true })
 
-  ctx.inject(['sessionStatus'], (scope) => {
+  ctx.inject(['sessionStatus'], (scope: Pick<Context, 'sessionStatus' | 'effect'>) => {
     scope.effect(() => {
       const status = scope.sessionStatus
       activeStatus = status
@@ -160,7 +161,7 @@ export async function apply(ctx: Context, config: ReturnType<typeof Config> = Co
     }, 'session-unread: follow Host reading state')
   })
 
-  ctx.inject(['connection'], (scope) => {
+  ctx.inject(['connection'], (scope: Pick<Context, 'connection' | 'effect'>) => {
     registerFetchRoute(scope, {
       path: GUARD_ENDPOINT,
       methods: ['GET', 'POST'],

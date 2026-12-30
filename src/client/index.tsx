@@ -28,9 +28,11 @@ export const inject = [
   'uiSession:sessionStatus',
   'layout',
   'configForms',
-] as const
+] satisfies (keyof Context)[]
 
-export function apply(ctx: Context): void {
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect'>
+
+export function apply(ctx: PluginContext): void {
   const form = ctx.configForms.get<UnreadConfig>(ENTRY_ID)
   const settingsInjected: SettingsInjected = { form }
 

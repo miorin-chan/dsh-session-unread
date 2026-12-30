@@ -94,7 +94,10 @@ function latestEndedTurn(binding: SessionBinding | undefined): number {
   return maxTurn
 }
 
-export function installReadObserver(ctx: Context, form: ConfigForm<UnreadConfig>): () => void {
+export function installReadObserver(
+  ctx: Pick<Context, 'uiSession' | 'layout' | 'sessions'>,
+  form: ConfigForm<UnreadConfig>,
+): () => void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return () => {}
 
   const tracker = new ReadConditionTracker()
