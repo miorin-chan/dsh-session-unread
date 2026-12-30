@@ -274,6 +274,33 @@ test('a receipt without an observed completion can clear only a turn-zero remind
   assert.deepEqual([...h.data.keys()], ['restored'])
 })
 
+test('a lost enter cannot let a same-turn retry erase a later manual mark', async () => {
+  const h = createHarness()
+  const client = { sessionId: 's1', clientId: 'offline' }
+  const read = { sessionId: 's1', completedTurn: 2, readTurn: 2, failed: false, manualUnread: false }
+  await h.ledger.onBaseline([read])
+  // Neither enter nor the initial clear reached the Host before the user marked unread.
+  await h.ledger.onStatusChanged({ ...read, manualUnread: true })
+  const retry = { ...client, action: 'clear', throughTurn: 2 } as const
+  assert.equal(await h.ledger.onGuardRequest(retry), undefined)
+  assert.deepEqual(h.marks, [])
+  assert.equal(h.data.get('s1')?.manual, true)
+
+  const enter = { ...client, action: 'enter', wasUnread: true, wasManualUnread: false } as const
+  await h.ledger.onGuardRequest({ ...enter, clientId: 'other' })
+  await h.ledger.onGuardRequest(retry)
+  assert.deepEqual(h.marks, [], 'an unrelated viewer does not authorize the retry')
+  await h.ledger.onGuardRequest({ ...client, action: 'enter', wasUnread: false, wasManualUnread: false })
+  await h.ledger.onGuardRequest(enter)
+  await h.ledger.onGuardRequest(retry)
+  assert.deepEqual(h.marks, [], 'a delayed or duplicate enter cannot make this visit eligible')
+  await h.ledger.onGuardRequest({ ...client, action: 'leave' })
+  await h.ledger.onGuardRequest(enter)
+  await h.ledger.onGuardRequest(retry)
+  assert.deepEqual(h.marks, [{ sessionId: 's1', action: { type: 'read', throughTurn: 2 } }])
+  assert.equal(h.data.size, 0)
+})
+
 test('a first manual mark on a cold session survives automatic clearing during the current visit', async () => {
   const h = createHarness()
   const client = { sessionId: 'cold', clientId: 'tab-1' }

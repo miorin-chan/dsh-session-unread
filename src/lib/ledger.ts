@@ -81,7 +81,8 @@ export function createUnreadLedger(options: LedgerOptions) {
   const pendingNativeClears = new Map<string, Set<string>>()
   const recentClears = new Map<string, RecentClear>()
   const guardPromoted = new Set<string>()
-  const manualViewers = new Map<string, Set<string>>()
+  // An empty set protects a manual mark even when the original enter was lost.
+  const readersAfterManualMark = new Map<string, Set<string>>()
   const subagents = new Set<string>()
   let queue: Promise<void> = Promise.resolve()
 
@@ -114,17 +115,6 @@ export function createUnreadLedger(options: LedgerOptions) {
     if (set === undefined) return
     set.delete(clientId)
     if (set.size === 0) map.delete(sessionId)
-  }
-
-  function suppressManualViewers(sessionId: string): void {
-    const clients = activeClients.get(sessionId)
-    if (clients === undefined || clients.size === 0) return
-    let suppressed = manualViewers.get(sessionId)
-    if (suppressed === undefined) {
-      suppressed = new Set()
-      manualViewers.set(sessionId, suppressed)
-    }
-    for (const clientId of clients) suppressed.add(clientId)
   }
 
   function consumeOnePendingClear(sessionId: string): boolean {
@@ -234,15 +224,10 @@ export function createUnreadLedger(options: LedgerOptions) {
         const manual = existing !== undefined
           ? existing.manual || (state.manualUnread && !promoted && !wasUnread)
           : state.manualUnread && !promoted
-        // A read -> unread transition while a client is viewing this Session is usually
-        // the user's explicit "Mark as unread". Guard restorations and new completions
-        // are Host-produced and must remain eligible for automatic read clearing.
-        if (state.manualUnread
-          && !wasUnread
-          && !promoted
-          && !newCompletion
-          && activeClients.has(state.sessionId)) {
-          suppressManualViewers(state.sessionId)
+        // Only a subsequent visit may clear this mark. Guard restorations and new
+        // completions are Host-produced and remain eligible for automatic clearing.
+        if (state.manualUnread && !wasUnread && !promoted && !newCompletion) {
+          readersAfterManualMark.set(state.sessionId, new Set())
         }
         await saveRecord(state.sessionId, {
           completedTurn: Math.max(existing?.completedTurn ?? 0, state.completedTurn),
@@ -281,7 +266,7 @@ export function createUnreadLedger(options: LedgerOptions) {
         })
       }
       guardPromoted.delete(state.sessionId)
-      manualViewers.delete(state.sessionId)
+      readersAfterManualMark.delete(state.sessionId)
       await deleteRecord(state.sessionId)
     })
   }
@@ -296,7 +281,7 @@ export function createUnreadLedger(options: LedgerOptions) {
         pendingTurns.set(sessionId, Math.max(turn, pendingTurns.get(sessionId) ?? 0))
       }
       recentClears.delete(sessionId)
-      manualViewers.delete(sessionId)
+      readersAfterManualMark.delete(sessionId)
       const existing = options.store.get(sessionId)
       await saveRecord(sessionId, {
         completedTurn: Math.max(existing?.completedTurn ?? 0, turn),
@@ -328,7 +313,7 @@ export function createUnreadLedger(options: LedgerOptions) {
       recentClears.delete(sessionId)
       guardPromoted.delete(sessionId)
       if (!shouldClear) return
-      manualViewers.delete(sessionId)
+      readersAfterManualMark.delete(sessionId)
       await deleteRecord(sessionId)
       const throughTurn = Math.max(live?.completedTurn ?? 0, saved?.completedTurn ?? 0)
       await markStatus(sessionId, { type: 'read', throughTurn })
@@ -343,7 +328,13 @@ export function createUnreadLedger(options: LedgerOptions) {
 
       switch (request.action) {
         case 'enter': {
+          const alreadyViewing = activeClients.get(sessionId)?.has(clientId)
           addClient(activeClients, sessionId, clientId)
+          const readers = readersAfterManualMark.get(sessionId)
+          if (readers !== undefined) {
+            if (alreadyViewing || !request.wasUnread) return
+            readers.add(clientId)
+          }
 
           const ts = now()
           pruneRecentClears(ts)
@@ -397,12 +388,12 @@ export function createUnreadLedger(options: LedgerOptions) {
         case 'leave': {
           removeClient(pendingNativeClears, sessionId, clientId)
           removeClient(activeClients, sessionId, clientId)
-          removeClient(manualViewers, sessionId, clientId)
+          readersAfterManualMark.get(sessionId)?.delete(clientId)
           return
         }
 
         case 'clear': {
-          if (manualViewers.get(sessionId)?.has(clientId) === true) return
+          if (readersAfterManualMark.get(sessionId)?.has(clientId) === false) return
           const live = latest.get(sessionId)
           const saved = options.store.get(sessionId)
           const pending = pendingTurns.get(sessionId)
@@ -412,7 +403,7 @@ export function createUnreadLedger(options: LedgerOptions) {
           if (request.throughTurn < throughTurn) return
           const outcome = await markStatus(sessionId, { type: 'read', throughTurn })
           if (outcome === 'unavailable') return outcome
-          manualViewers.delete(sessionId)
+          readersAfterManualMark.delete(sessionId)
           pendingNativeClears.delete(sessionId)
           recentClears.delete(sessionId)
           guardPromoted.delete(sessionId)
