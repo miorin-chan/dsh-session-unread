@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-session-unread",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "license": "MIT",
   "description": "Persist unread session reminders across restarts and configure when opening a session clears them.",
   "type": "module",
