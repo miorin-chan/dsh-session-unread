@@ -41,7 +41,7 @@
     "CHANGELOG.md"
   ],
   "engines": {
-    "dsh": ">=0.4.1-alpha.1 <0.4.2-0"
+    "dsh": ">=0.4.1-alpha.2 <0.4.2-0"
   },
   "dsh": {
     "bundle": {
@@ -71,23 +71,23 @@
     "check": "pnpm run build:tools && pnpm run test:unit && pnpm run typecheck && node scripts/build.mjs --check && node scripts/sync-types.mjs --check"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.3.1-alpha.1",
-    "@deepseek-ai/dsh-api-session-controller": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-connection": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-locale": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-ui-layout": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-ui-renderer": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-ui-session": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-ui-session-status": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-ui-settings": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-client-ui-slots": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-session": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-session-persistence": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-settings": "0.4.1-alpha.1",
-    "@deepseek-ai/dsh-storage-domain": "0.4.1-alpha.1",
-    "@deepseek-ai/schemastery": "3.21.1-alpha.1",
+    "@deepseek-ai/cordis": "4.3.1-alpha.3",
+    "@deepseek-ai/dsh-api-session-controller": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-connection": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-locale": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-ui-layout": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-ui-session": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-ui-session-status": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-ui-settings": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-session": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-session-persistence": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-settings": "0.4.1-alpha.2",
+    "@deepseek-ai/dsh-storage-domain": "0.4.1-alpha.2",
+    "@deepseek-ai/schemastery": "3.21.1-alpha.3",
     "@miorin/dsh-http-bridge": "0.1.0",
     "@miorin/dsh-plugin-knobs-ui": "0.1.5",
     "@miorin/dsh-plugin-shots": "0.1.6",
