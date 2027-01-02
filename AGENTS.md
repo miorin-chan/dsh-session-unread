@@ -7,4 +7,4 @@ Bundle-specific rules for `@miorin/dsh-session-unread`, supplementing the enclos
 
 - Read [DESIGN.md](DESIGN.md) before changing product behavior, and index implementation notes
   and verification records in [docs/README.md](docs/README.md).
-- Screenshots are defined in `scripts/shots.mts`; refresh them with `npx @miorin/dsh-plugin-shots --write`.
+- Screenshots are defined in `scripts/shots.mts`; refresh them with `pnpm exec dsh-plugin-shots --write`.
